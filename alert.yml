@@ -1,0 +1,22 @@
+name: stock-alert
+on:
+  schedule:
+    - cron: "0 3 * * 1-5"     # 8:30 AM IST news
+    - cron: "15 10 * * 1-5"   # 3:45 PM IST signals
+    - cron: "*/30 4-9 * * 1-5" # every 30 min, 9:30 AM to 3:00 PM IST
+  workflow_dispatch:
+jobs:
+  alert:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install yfinance
+      - run: python alert.py ${{ github.event.schedule == '0 3 * * 1-5' && 'morning' || github.event.schedule == '*/30 4-9 * * 1-5' && 'watch' || '' }}
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DATA_REPO: ${{ secrets.DATA_REPO }}
+          DATA_TOKEN: ${{ secrets.DATA_TOKEN }}

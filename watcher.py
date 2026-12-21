@@ -1,0 +1,54 @@
+# Needs TELEGRAM_TOKEN, TELEGRAM_CHAT_ID, DATA_REPO, DATA_TOKEN set on this computer
+import datetime, os, time, urllib.parse, urllib.request
+from zoneinfo import ZoneInfo
+import yfinance as yf
+import extras
+from signals import analyse
+
+
+def send(text):
+    url = f"https://api.telegram.org/bot{os.environ['TELEGRAM_TOKEN']}/sendMessage"
+    data = urllib.parse.urlencode({"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": text}).encode()
+    urllib.request.urlopen(url, data=data, timeout=15)
+
+
+history, sent = {}, {}
+ai_state, last_ai = {}, 0
+send("Watcher started")
+while True:
+    now = datetime.datetime.now(ZoneInfo("Asia/Kolkata"))
+    if now.weekday() < 5 and datetime.time(9, 15) <= now.time() <= datetime.time(15, 30):
+        try:
+            data = extras.load()[0]
+            holdings = data["holdings"]
+            for key, text in extras.price_hits(data):
+                if sent.get(key) != now.date():
+                    send(text)
+                    sent[key] = now.date()
+            if time.time() - last_ai >= 60:
+                last_ai = time.time()
+                extras.ai_alerts(data, ai_state, send)
+        except Exception as e:
+            print("data:", e)
+            holdings = {}
+        for s, (qty, buy) in holdings.items():
+            try:
+                if s not in history or time.time() - history[s][0] > 900:
+                    history[s] = (time.time(), analyse(s))
+                r = history[s][1]
+                live = yf.Ticker(s + ".NS").history(period="1d", interval="1m")["Close"].dropna()
+                if r is None or live.empty or live.index[-1].date() != now.date():
+                    continue
+                chart = r["chart"].copy()
+                if chart.index[-1].date() == now.date():
+                    chart.iloc[-1] = live.iloc[-1]
+                else:
+                    chart.loc[live.index[-1]] = live.iloc[-1]
+                level, text = extras.exit_check({**r, "chart": chart}, buy)
+                print(now.strftime("%H:%M:%S"), s, f"{live.iloc[-1]:.2f}", level)
+                if level != "OK" and sent.get(s) != (now.date(), level):
+                    send(text)
+                    sent[s] = (now.date(), level)
+            except Exception as e:
+                print(s, e)
+    time.sleep(60)
