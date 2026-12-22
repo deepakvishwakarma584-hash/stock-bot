@@ -24,6 +24,8 @@ if extras.cloud_ready() and not pin:
 
 HELP = """- TCS, state bank, or TCS, INFY: check stocks with AI
 - scan: your watchlist
+- top news: market news and impact
+- news TCS: news, results and impact
 - intraday TCS: 1-minute candles and indicators
 - chart TCS: indicators and analysis
 - nifty50: strong signals only
@@ -35,6 +37,14 @@ HELP = """- TCS, state bank, or TCS, INFY: check stocks with AI
 - portfolio: profit and loss
 - size TCS 100000: quantity and stop for your capital
 - stats: gap and weekday history"""
+
+
+def link(item):
+    title, _, url = item.partition("\n")
+    if not url:
+        return title
+    title = title[2:].replace("[", "(").replace("]", ")")
+    return f"- [{title}]({url.strip()})"
 
 
 def report(symbol):
@@ -49,8 +59,45 @@ def report(symbol):
             view = f"AI not available right now ({e})."
     else:
         view = "Add GEMINI_API_KEY in Streamlit Secrets to get the AI summary."
-    return (summary(r).replace("\n", "  \n") + "\n\n**AI view**\n\n" + view.replace("\n", "  \n")
-            + "\n\n**News**\n" + "\n".join(news))
+    text = summary(r).replace("\n", "  \n")
+    held = st.session_state.get("data", {}).get("holdings", {}).get(symbol)
+    if held:
+        check = extras.exit_check(r, held[1])[1].replace("\n", "  \n")
+        text = "**Your shares (exit check)**  \n" + check + "\n\n" + text
+    reply = {}
+    try:
+        live = extras.intraday(symbol)
+        text += "\n\n**Intraday**\n\n" + live["text"]
+        reply["candles"] = live["candles"]
+    except Exception as e:
+        print(symbol, e)
+        text += "\n\nIntraday data not available."
+    reply["text"] = (text + "\n\n**AI view**\n\n" + view.replace("\n", "  \n")
+            + "\n\n**News**\n" + "\n".join(map(link, news)))
+    return reply
+
+
+def news(words):
+    """'top news' for the market, 'news SBIN' for one stock."""
+    typed = " ".join(words)
+    symbol = None
+    if typed:
+        symbol = symbols.exact(typed)
+        if not symbol:
+            return options(typed, symbols.suggest(typed), "news {}")
+    r = extras.news_report(symbol)
+    text = f"**{r['title']}**\n\n"
+    if r["results"]:
+        text += "**Results**  \n" + r["results"].replace("\n", "  \n") + "\n\n"
+    text += "**Impact**  \n" + r["ai"].replace("\n", "  \n")
+    return text + "\n\n**Headlines**\n" + "\n".join(map(link, r["news"]))
+
+
+def join(replies):
+    """One stock keeps its candle chart. Several stocks are shown as text only."""
+    if len(replies) == 1:
+        return replies[0]
+    return "\n\n---\n\n".join(r["text"] if isinstance(r, dict) else r for r in replies)
 
 
 def options(typed, found, command="{}"):
@@ -62,6 +109,10 @@ def options(typed, found, command="{}"):
 
 
 def lookup(text):
+    words = text.lower().split()
+    if len(words) > 1 and words[0] in ("why", "what", "how", "when", "which", "should", "is", "will"):
+        return ("I can't answer general questions yet. Type a stock name like TCS, "
+                "or type help to see what I can do.")
     replies = []
     for part in filter(None, (x.strip() for x in text.split(","))):
         whole = symbols.exact(part)
@@ -72,7 +123,7 @@ def lookup(text):
             names = words if all(s for _, s in words) else [(part, None)]
         for typed, symbol in names:
             replies.append(report(symbol) if symbol else options(typed, symbols.suggest(typed)))
-    return "\n\n---\n\n".join(replies)
+    return join(replies)
 
 
 def portfolio(holdings):
@@ -98,6 +149,15 @@ def run(text):
     words = text.upper().replace(",", " ").split()
     cmd, args = words[0], words[1:]
     changed = False
+    rest = words[1:] if cmd == "TOP" else words
+    if rest and rest[0] in ("NEWS", "NEW"):
+        whole = symbols.exact(text) if rest[0] == "NEW" else None  # e.g. New India Assurance
+        return lookup(whole) if whole else news(rest[1:])
+    if cmd in ("BUYED", "BOUGHT", "BUY"):
+        cmd = words[0] = "BUY"
+        if len(args) != 3:
+            return ("To save a purchase, type: buy NAME QUANTITY PRICE\n\n"
+                    "Example: buy IDEA 11 9.50 means 11 shares at Rs 9.50 each.")
     if cmd == "AI" and args:  # old style still works
         return lookup(" ".join(args))
     # check spelling before using or saving a symbol
@@ -116,7 +176,7 @@ def run(text):
     if cmd == "CHART":
         return extras.chart_analysis(args[0])
     if cmd == "SCAN":
-        return "\n\n---\n\n".join(report(s) for s in data["watchlist"])
+        return join([report(s) for s in data["watchlist"]])
     if cmd == "NIFTY50":
         return extras.strong_scan()
     if cmd == "STATS":

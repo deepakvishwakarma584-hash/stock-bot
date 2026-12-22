@@ -1,32 +1,48 @@
-import datetime
-import os
-import urllib.parse
-import urllib.request
+import datetime, os, sys, urllib.parse, urllib.request
 from zoneinfo import ZoneInfo
-
+import extras
 from signals import analyse, summary
-
-WATCHLIST = ["RELIANCE", "TCS", "INFY", "HDFCBANK", "SBIN"]  # edit this
 
 
 def send(text):
     url = f"https://api.telegram.org/bot{os.environ['TELEGRAM_TOKEN']}/sendMessage"
-    data = urllib.parse.urlencode({"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": text}).encode()
+    data = urllib.parse.urlencode({"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": text[:4000]}).encode()
     urllib.request.urlopen(url, data=data, timeout=15)
 
 
+data = extras.load()[0]
 today = datetime.datetime.now(ZoneInfo("Asia/Kolkata")).date()
-failed = []
-for symbol in WATCHLIST:
-    try:
-        r = analyse(symbol)
-        if r is None:
-            failed.append(symbol)
-        elif r["date"] == today and len(r["signals"]) >= 2:
-            send(summary(r))
-    except Exception as e:
-        print(symbol, e)
-        failed.append(symbol)
 
-if failed:
-    send("Could not check: " + ", ".join(failed))
+if "morning" in sys.argv:
+    lines = ["Morning news", ""] + extras.get_news("Sensex Nifty stock market", 5)
+    for s in list(dict.fromkeys(data["watchlist"] + list(data["holdings"])))[:8]:
+        lines += ["", s] + extras.get_news(f"{s} share NSE", 1)
+    send("\n".join(lines))
+elif "watch" in sys.argv:
+    sent = {}
+    for key, text in extras.price_hits(data):
+        extras.send_once(key, str(today), text, send, sent)
+    for s, (qty, buy) in data["holdings"].items():
+        try:
+            r = analyse(s)
+            if r is None or r["date"] != today:
+                continue
+            level, text = extras.exit_check(r, buy)
+            if level != "OK":
+                extras.send_once(s, f"{today} {level}", text, send, sent)
+        except Exception as e:
+            print(s, e)
+else:
+    failed = []
+    for s in dict.fromkeys(data["watchlist"] + list(data["holdings"])):
+        try:
+            r = analyse(s)
+            if r is None:
+                failed.append(s)
+            elif r["date"] == today and (len(r["signals"]) >= 2 or (s in data["holdings"] and r["warnings"])):
+                send(summary(r))
+        except Exception as e:
+            print(s, e)
+            failed.append(s)
+    if failed:
+        send("Could not check: " + ", ".join(failed))

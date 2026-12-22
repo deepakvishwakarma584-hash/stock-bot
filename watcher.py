@@ -1,4 +1,5 @@
 # Needs TELEGRAM_TOKEN, TELEGRAM_CHAT_ID, DATA_REPO, DATA_TOKEN set on this computer
+# GEMINI_API_KEY is also needed for AI alerts
 import datetime, os, time, urllib.parse, urllib.request
 from zoneinfo import ZoneInfo
 import yfinance as yf
@@ -22,9 +23,7 @@ while True:
             data = extras.load()[0]
             holdings = data["holdings"]
             for key, text in extras.price_hits(data):
-                if sent.get(key) != now.date():
-                    send(text)
-                    sent[key] = now.date()
+                extras.send_once(key, str(now.date()), text, send, sent)
             if time.time() - last_ai >= 60:
                 last_ai = time.time()
                 extras.ai_alerts(data, ai_state, send)
@@ -46,9 +45,8 @@ while True:
                     chart.loc[live.index[-1]] = live.iloc[-1]
                 level, text = extras.exit_check({**r, "chart": chart}, buy)
                 print(now.strftime("%H:%M:%S"), s, f"{live.iloc[-1]:.2f}", level)
-                if level != "OK" and sent.get(s) != (now.date(), level):
-                    send(text)
-                    sent[s] = (now.date(), level)
+                if level != "OK":
+                    extras.send_once(s, f"{now.date()} {level}", text, send, sent)
             except Exception as e:
                 print(s, e)
     time.sleep(60)
