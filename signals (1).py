@@ -16,7 +16,7 @@ def analyse(symbol):
     avg_vol = vol.shift(1).rolling(20).mean()
 
     flags = {
-        "Volume is 2x or more the 20-day average": (avg_vol > 0) & (vol >= 2 * avg_vol),
+        "Volume is 2x or more the 20-day average": (avg_vol > 0) & (vol >= 2 * avg_vol) & ~(d < 0),
         "Price broke above the 20-day high": close > high.shift(1).rolling(20).max(),
         "20-day average crossed above 50-day": (sma20 > sma50) & (sma20.shift(1) <= sma50.shift(1)),
         "RSI crossed above 50": (rsi > 50) & (rsi.shift(1) <= 50),
@@ -30,9 +30,6 @@ def analyse(symbol):
         "Heavy-volume fall": (vol >= 2 * avg_vol) & (avg_vol > 0) & (d < 0),
     }
     warnings = [name for name, f in checks.items() if f.iloc[-1]]
-    # a volume spike on a falling day is not a buy signal
-    if d.iloc[-1] < 0:
-        signals = [x for x in signals if not x.startswith("Volume")]
 
     # Past record: days with 2+ signals, and whether price was higher 10 days later
     past = (sum(f.astype(int) for f in flags.values()) >= 2).iloc[50:-10]

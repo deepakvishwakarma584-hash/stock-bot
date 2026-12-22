@@ -2,6 +2,7 @@ import os
 import altair as alt
 import streamlit as st
 import extras
+import symbols
 from signals import analyse, summary
 
 try:
@@ -21,9 +22,10 @@ if extras.cloud_ready() and not pin:
     st.error("Add APP_PIN in Secrets to protect your data.")
     st.stop()
 
-HELP = """- TCS or TCS, INFY: check stocks
+HELP = """- TCS, state bank, or TCS, INFY: check stocks with AI
 - scan: your watchlist
-- ai TCS: short AI summary
+- top news: market news and impact
+- news TCS: news, results and impact
 - intraday TCS: 1-minute candles and indicators
 - chart TCS: indicators and analysis
 - nifty50: strong signals only
@@ -37,12 +39,91 @@ HELP = """- TCS or TCS, INFY: check stocks
 - stats: gap and weekday history"""
 
 
+def link(item):
+    title, _, url = item.partition("\n")
+    if not url:
+        return title
+    title = title[2:].replace("[", "(").replace("]", ")")
+    return f"- [{title}]({url.strip()})"
+
+
 def report(symbol):
     r = analyse(symbol)
     if r is None:
         return f"{symbol}: not enough data"
-    news = "\n".join(extras.get_news(f"{symbol} share NSE"))
-    return summary(r).replace("\n", "  \n") + "\n\n**News**\n" + news
+    news = extras.get_news(f"{symbol} share NSE")
+    if os.environ.get("GEMINI_API_KEY"):
+        try:
+            view = extras.ai(symbol, r, news)
+        except Exception as e:
+            view = f"AI not available right now ({e})."
+    else:
+        view = "Add GEMINI_API_KEY in Streamlit Secrets to get the AI summary."
+    text = summary(r).replace("\n", "  \n")
+    held = st.session_state.get("data", {}).get("holdings", {}).get(symbol)
+    if held:
+        check = extras.exit_check(r, held[1])[1].replace("\n", "  \n")
+        text = "**Your shares (exit check)**  \n" + check + "\n\n" + text
+    reply = {}
+    try:
+        live = extras.intraday(symbol)
+        text += "\n\n" + extras.buy_plan(live) + "\n\n**Intraday**\n\n" + live["text"]
+        reply["candles"] = live["candles"]
+    except Exception as e:
+        print(symbol, e)
+        text += "\n\nIntraday data not available."
+    reply["text"] = (text + "\n\n**AI view**\n\n" + view.replace("\n", "  \n")
+            + "\n\n**News**\n" + "\n".join(map(link, news)))
+    return reply
+
+
+def news(words):
+    """'top news' for the market, 'news SBIN' for one stock."""
+    typed = " ".join(words)
+    symbol = None
+    if typed:
+        symbol = symbols.exact(typed)
+        if not symbol:
+            return options(typed, symbols.suggest(typed), "news {}")
+    r = extras.news_report(symbol)
+    text = f"**{r['title']}**\n\n"
+    if r["results"]:
+        text += "**Results**  \n" + r["results"].replace("\n", "  \n") + "\n\n"
+    text += "**Impact**  \n" + r["ai"].replace("\n", "  \n")
+    return text + "\n\n**Headlines**\n" + "\n".join(map(link, r["news"]))
+
+
+def join(replies):
+    """One stock keeps its candle chart. Several stocks are shown as text only."""
+    if len(replies) == 1:
+        return replies[0]
+    return "\n\n---\n\n".join(r["text"] if isinstance(r, dict) else r for r in replies)
+
+
+def options(typed, found, command="{}"):
+    """Ask which stock was meant. Tapping a button runs the command with that symbol."""
+    if not found:
+        return f"I couldn't find '{typed}'. Try the company name."
+    st.session_state.options += [(f"{s} - {n}", command.format(s)) for s, n in found]
+    return f"I couldn't find '{typed}'. Did you mean one of these? Tap a button below."
+
+
+def lookup(text):
+    words = text.lower().split()
+    if len(words) > 1 and words[0] in ("why", "what", "how", "when", "which", "should", "is", "will"):
+        return ("I can't answer general questions yet. Type a stock name like TCS, "
+                "or type help to see what I can do.")
+    replies = []
+    for part in filter(None, (x.strip() for x in text.split(","))):
+        whole = symbols.exact(part)
+        if whole:
+            names = [(part, whole)]
+        else:
+            words = [(w, symbols.exact(w)) for w in part.split()]
+            names = words if all(s for _, s in words) else [(part, None)]
+        for typed, symbol in names:
+            replies.append(report(symbol) if symbol else options(typed, symbols.suggest(typed)))
+    return join(replies)
 
 
 def portfolio(holdings):
@@ -68,18 +149,39 @@ def run(text):
     words = text.upper().replace(",", " ").split()
     cmd, args = words[0], words[1:]
     changed = False
+    rest = words[1:] if cmd == "TOP" else words
+    if rest and rest[0] in ("NEWS", "NEW"):
+        whole = symbols.exact(text) if rest[0] == "NEW" else None  # e.g. New India Assurance
+        return lookup(whole) if whole else news(rest[1:])
+    if cmd in ("BUYED", "BOUGHT", "BUY"):
+        cmd = words[0] = "BUY"
+        numbers = []
+        while args and len(numbers) < 3 and args[-1].replace(".", "", 1).isdigit():
+            numbers.insert(0, args.pop())
+        if not args or len(numbers) < 2:
+            return ("Please include the stock name: buy NAME QUANTITY PRICE TARGET (target is optional)\n\n"
+                    "Example: buy SBIN 10 1112 1119")
+        args = [" ".join(args)] + numbers  # names like STATE BANK work too
+        words = [cmd] + args
+    if cmd == "AI" and args:  # old style still works
+        return lookup(" ".join(args))
+    # check spelling before using or saving a symbol
+    spots = {"INTRADAY": 1, "CHART": 1, "SIZE": 1, "ALERT": 1, "BUY": 1, "ADD": len(args)}.get(cmd, 0)
+    for i in range(min(spots, len(args))):
+        found = symbols.exact(args[i])
+        if not found:
+            fixed = words[:]
+            fixed[i + 1] = "{}"
+            return options(args[i], symbols.suggest(args[i]), " ".join(fixed))
+        words[i + 1] = args[i] = found
     if cmd == "HELP":
         return HELP
-    if cmd == "AI":
-        if not os.environ.get("GEMINI_API_KEY"):
-            return "Add GEMINI_API_KEY in Streamlit Secrets."
-        return extras.ai(args[0])
     if cmd == "INTRADAY":
         return extras.intraday(args[0])
     if cmd == "CHART":
         return extras.chart_analysis(args[0])
     if cmd == "SCAN":
-        return "\n\n---\n\n".join(report(s) for s in data["watchlist"])
+        return join([report(s) for s in data["watchlist"]])
     if cmd == "NIFTY50":
         return extras.strong_scan()
     if cmd == "STATS":
@@ -106,12 +208,14 @@ def run(text):
         changed = True
     elif cmd == "BUY":
         data["holdings"][args[0]] = [float(args[1]), float(args[2])]
+        if len(args) > 3:  # target, with a 5% stop-loss level
+            data.setdefault("targets", {})[args[0]] = [round(float(args[2]) * 0.95, 2), float(args[3])]
         changed = True
     elif cmd == "SELL":
         data["holdings"].pop(args[0], None)
         changed = True
     elif cmd != "WATCHLIST":
-        return "\n\n---\n\n".join(report(s) for s in words)
+        return lookup(text)
     if changed:
         st.session_state.sha = extras.save(data, st.session_state.sha)
     note = "" if extras.cloud_ready() else "\n\nNot saved permanently until DATA_REPO is set up."
@@ -148,8 +252,10 @@ history = st.session_state.setdefault("history", [])
 for role, msg in history:
     show(role, msg)
 
-prompt = st.chat_input("Type a stock or help")
+typed = st.chat_input("Type any stock name")
+prompt = st.session_state.pop("pick", None) or typed
 if prompt and prompt.strip(" ,"):
+    st.session_state.options = []
     st.chat_message("user").markdown(prompt)
     with st.spinner("Checking..."):
         try:
@@ -160,3 +266,11 @@ if prompt and prompt.strip(" ,"):
             reply = f"Something failed: {e}"
     show("assistant", reply)
     history += [("user", prompt), ("assistant", reply)]
+
+
+def choose(command):
+    st.session_state.pick = command
+
+
+for i, (label, command) in enumerate(st.session_state.get("options", [])):
+    st.button(label, key=f"option{i}", on_click=choose, args=(command,))
