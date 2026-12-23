@@ -1,6 +1,8 @@
 import os
 import altair as alt
 import streamlit as st
+import brain
+import company
 import extras
 import symbols
 from signals import analyse, summary
@@ -26,6 +28,11 @@ HELP = """- TCS, state bank, or TCS, INFY: check stocks with AI
 - scan: your watchlist
 - top news: market news and impact
 - news TCS: news, results and impact
+- company TCS: key numbers, yearly results, pros and cons
+- compare TCS INFY: side by side
+- ask TCS how much debt does it have
+- mynews: news for your watchlist
+- export TCS: download financials for Excel
 - intraday TCS: 1-minute candles and indicators
 - chart TCS: indicators and analysis
 - nifty50: strong signals only
@@ -67,7 +74,7 @@ def report(symbol):
     reply = {}
     try:
         live = extras.intraday(symbol)
-        text += "\n\n**Intraday**\n\n" + live["text"]
+        text += "\n\n" + extras.buy_plan(live) + "\n\n**Intraday**\n\n" + live["text"]
         reply["candles"] = live["candles"]
     except Exception as e:
         print(symbol, e)
@@ -91,6 +98,59 @@ def news(words):
         text += "**Results**  \n" + r["results"].replace("\n", "  \n") + "\n\n"
     text += "**Impact**  \n" + r["ai"].replace("\n", "  \n")
     return text + "\n\n**Headlines**\n" + "\n".join(map(link, r["news"]))
+
+
+def company_command(cmd, args, text):
+    if not args:
+        return "Add a stock name, for example: company TCS"
+    wanted = args if cmd == "COMPARE" else [args[0]] if cmd == "ASK" else [" ".join(args)]
+    found = []
+    for typed in wanted:
+        symbol = symbols.exact(typed)
+        if not symbol:
+            return options(typed, symbols.suggest(typed), "company {}")
+        found.append(symbol)
+    if cmd == "COMPARE":
+        if not 2 <= len(found) <= 4:
+            return "Give 2 to 4 symbols, for example: compare TCS INFY"
+        return company.compare(found)
+    if cmd == "ASK":
+        parts = text.split(maxsplit=2)
+        if len(parts) < 3:
+            return "Type your question after the symbol: ask TCS how much debt does it have"
+        return company.question(found[0], parts[2])
+    if cmd == "EXPORT":
+        data = company.export(found[0])
+        if not data:
+            return "Financial data is not available."
+        return {"text": f"Financials for {found[0]} are ready.", "file": (f"{found[0]}.csv", data)}
+    return company.report(found[0])
+
+
+# these change saved data, so AI's reading of them must be confirmed with a button
+CHANGES = ("BUY", "SELL", "ADD", "REMOVE", "ALERT", "UNALERT")
+
+
+def smart(text):
+    """Run clear commands directly. Let AI work out everything else."""
+    if text.lower().strip(" !.?") in ("hi", "hii", "hello", "hey", "namaste"):
+        ai = "on" if os.environ.get("GEMINI_API_KEY") else "off: add GEMINI_API_KEY in Secrets"
+        return f"Hello! Type a stock name or ask me about one. (AI is {ai}.)"
+    if not os.environ.get("GEMINI_API_KEY") or brain.is_command(text):
+        return run(text)
+    recent = [m for role, m in st.session_state.get("history", []) if role == "user"]
+    try:
+        command, answer = brain.understand(text, HELP, recent)
+    except Exception as e:
+        print("brain:", e)
+        return run(text)
+    if not command:
+        return answer or run(text)
+    first = command.split()[0].upper()
+    if first in CHANGES:
+        st.session_state.options.append((f"Yes: {command}", command))
+        return f"I understood: **{command}**. Tap the button to confirm."
+    return run(command)
 
 
 def join(replies):
@@ -153,11 +213,22 @@ def run(text):
     if rest and rest[0] in ("NEWS", "NEW"):
         whole = symbols.exact(text) if rest[0] == "NEW" else None  # e.g. New India Assurance
         return lookup(whole) if whole else news(rest[1:])
+    if cmd in ("COMPANY", "COMPARE", "ASK", "EXPORT"):
+        return company_command(cmd, args, text)
+    if cmd == "MYNEWS":
+        parts = [f"**{s}**\n" + "\n".join(map(link, extras.get_news(f"{s} share NSE", 3)))
+                 for s in data["watchlist"][:8]]
+        return "\n\n".join(parts) or "Your watchlist is empty. Use: add TCS"
     if cmd in ("BUYED", "BOUGHT", "BUY"):
         cmd = words[0] = "BUY"
-        if len(args) != 3:
-            return ("To save a purchase, type: buy NAME QUANTITY PRICE\n\n"
-                    "Example: buy IDEA 11 9.50 means 11 shares at Rs 9.50 each.")
+        numbers = []
+        while args and len(numbers) < 3 and args[-1].replace(".", "", 1).isdigit():
+            numbers.insert(0, args.pop())
+        if not args or len(numbers) < 2:
+            return ("Please include the stock name: buy NAME QUANTITY PRICE TARGET (target is optional)\n\n"
+                    "Example: buy SBIN 10 1112 1119")
+        args = [" ".join(args)] + numbers  # names like STATE BANK work too
+        words = [cmd] + args
     if cmd == "AI" and args:  # old style still works
         return lookup(" ".join(args))
     # check spelling before using or saving a symbol
@@ -203,6 +274,8 @@ def run(text):
         changed = True
     elif cmd == "BUY":
         data["holdings"][args[0]] = [float(args[1]), float(args[2])]
+        if len(args) > 3:  # target, with a 5% stop-loss level
+            data.setdefault("targets", {})[args[0]] = [round(float(args[2]) * 0.95, 2), float(args[3])]
         changed = True
     elif cmd == "SELL":
         data["holdings"].pop(args[0], None)
@@ -232,6 +305,9 @@ def show(role, msg):
     with st.chat_message(role):
         if isinstance(msg, dict):
             st.markdown(msg["text"])
+            if "file" in msg:
+                name, content = msg["file"]
+                st.download_button("Download", content, name, "text/csv", key=f"file{id(msg)}")
             if "candles" in msg:
                 draw(msg["candles"])
             for title, frame in msg.get("charts", []):
@@ -245,14 +321,14 @@ history = st.session_state.setdefault("history", [])
 for role, msg in history:
     show(role, msg)
 
-typed = st.chat_input("Type any stock name")
+typed = st.chat_input("Ask me anything about a stock")
 prompt = st.session_state.pop("pick", None) or typed
 if prompt and prompt.strip(" ,"):
     st.session_state.options = []
     st.chat_message("user").markdown(prompt)
     with st.spinner("Checking..."):
         try:
-            reply = run(prompt)
+            reply = smart(prompt)
         except (IndexError, ValueError):
             reply = "I couldn't read that. Type help to see the format."
         except Exception as e:

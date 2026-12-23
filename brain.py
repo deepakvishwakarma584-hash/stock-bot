@@ -3,11 +3,14 @@ import json, re
 import extras, symbols
 
 NUMBER = r"\d+(?:\.\d+)?"
+CHAT = ("hi", "hii", "hello", "hey", "namaste", "thanks", "thank", "ok", "okay", "bye", "good", "yes", "no")
 
 
 def is_command(text):
     """True if the text is already a clear command or stock name, so AI is not needed."""
     words = text.upper().replace(",", " ").split()
+    if words and words[0].lower().strip("!.?") in CHAT:
+        return False  # small talk, not a stock name
     if len(words) <= 1 or symbols.exact(text):
         return True
     if all(symbols.exact(p.strip()) for p in text.split(",") if p.strip()):

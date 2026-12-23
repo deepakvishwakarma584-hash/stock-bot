@@ -347,14 +347,38 @@ def intraday(symbol):
             f"- First 15 min {lo:.2f}-{hi:.2f}: price {orb}\n"
             f"{levels}- Candle: {pattern(df)}")
     return {"text": text, "candles": today.tail(90).reset_index(), "state": (view, trend),
+            "levels": {"price": float(p), "vwap": float(df.VWAP.iloc[-1]), "supertrend": float(line[-1]),
+                       "first_high": float(hi), "day_high": float(today.High.max()),
+                       "recent_low": float(today.Low.tail(30).min())},
             "date": today.index[-1].date()}
+
+
+def buy_plan(live):
+    """A conditional entry: the price that must be crossed before buying, with stop and target."""
+    v = live["levels"]
+    today = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30))).date()
+    if live["date"] == today:
+        buy = max(v["vwap"], v["supertrend"], v["first_high"])
+        when = "today"
+    else:  # market not open yet: use the last session's high
+        buy = v["day_high"]
+        when = f"next session (from {live['date']:%d %b} prices)"
+    buy = max(buy, v["price"]) * 1.001  # a little above, to avoid a false touch
+    stop = v["recent_low"] if buy * 0.98 <= v["recent_low"] <= buy * 0.995 else buy * 0.99
+    target = buy + 2 * (buy - stop)
+    now = "Trend is weak now, so do not buy yet." if live["state"][0] != "Bullish" else "Trend is up."
+    return (f"**Buy plan for {when}**\n\n{now}\n\n"
+            f"- Buy only above: Rs {buy:.2f} (1-min candle closes above it, with good volume)\n"
+            f"- Stop-loss: Rs {stop:.2f}\n- Target: Rs {target:.2f}\n"
+            "- If it never crosses the buy price, do not buy\n"
+            "Rule-based levels, not a guarantee.")
 
 
 def ai(symbol, r=None, news=None):
     r = r or analyse(symbol)
     if r is None:
         raise ValueError("not enough data")
-    facts = [f"Daily buy signals: {r['signals']}", f"Daily sell warnings: {r['warnings']}",
+    facts = [f"Daily buy signals: {r['signals']}", f"Daily sell warnings: {r.get('warnings', [])}",
              chart_analysis(symbol)["text"]]
     try:
         facts.append(intraday(symbol)["text"])
