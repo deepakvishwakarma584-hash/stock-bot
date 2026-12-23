@@ -1,9 +1,11 @@
 import os
 import altair as alt
 import streamlit as st
+import answer as answers
 import brain
 import company
 import extras
+import local
 import symbols
 from signals import analyse, summary
 
@@ -28,6 +30,10 @@ HELP = """- TCS, state bank, or TCS, INFY: check stocks with AI
 - scan: your watchlist
 - top news: market news and impact
 - news TCS: news, results and impact
+- year TCS: one year price analysis
+- history TCS: report for every year
+- growth SBIN: sales, profit, loan growth and NPA news
+- report TCS 2024: one year, month by month
 - company TCS: key numbers, yearly results, pros and cons
 - compare TCS INFY: side by side
 - ask TCS how much debt does it have
@@ -103,7 +109,7 @@ def news(words):
 def company_command(cmd, args, text):
     if not args:
         return "Add a stock name, for example: company TCS"
-    wanted = args if cmd == "COMPARE" else [args[0]] if cmd == "ASK" else [" ".join(args)]
+    wanted = args if cmd == "COMPARE" else [args[0]] if cmd in ("ASK", "REPORT") else [" ".join(args)]
     found = []
     for typed in wanted:
         symbol = symbols.exact(typed)
@@ -124,6 +130,15 @@ def company_command(cmd, args, text):
         if not data:
             return "Financial data is not available."
         return {"text": f"Financials for {found[0]} are ready.", "file": (f"{found[0]}.csv", data)}
+    if cmd == "GROWTH":
+        return company.growth(found[0])
+    if cmd == "HISTORY":
+        return company.history(found[0])
+    if cmd == "REPORT":
+        year = int(args[1]) if len(args) > 1 and args[1].isdigit() else None
+        return company.history(found[0], year)
+    if cmd == "YEAR":
+        return company.year(found[0])
     return company.report(found[0])
 
 
@@ -132,25 +147,55 @@ CHANGES = ("BUY", "SELL", "ADD", "REMOVE", "ALERT", "UNALERT")
 
 
 def smart(text):
-    """Run clear commands directly. Let AI work out everything else."""
+    """Run clear commands directly. Then try the built-in brain, then Gemini if there is a key."""
+    key = os.environ.get("GEMINI_API_KEY")
     if text.lower().strip(" !.?") in ("hi", "hii", "hello", "hey", "namaste"):
-        ai = "on" if os.environ.get("GEMINI_API_KEY") else "off: add GEMINI_API_KEY in Secrets"
-        return f"Hello! Type a stock name or ask me about one. (AI is {ai}.)"
-    if not os.environ.get("GEMINI_API_KEY") or brain.is_command(text):
-        return run(text)
-    recent = [m for role, m in st.session_state.get("history", []) if role == "user"]
-    try:
-        command, answer = brain.understand(text, HELP, recent)
-    except Exception as e:
-        print("brain:", e)
-        return run(text)
+        return ("Hello! Ask me about any stock, for example: 'SBI every year report'. "
+                f"Built-in brain is on (no key needed). Gemini is {'on' if key else 'off'}.")
+    if brain.is_command(text):
+        return remember(text, run(text))
+    command, answer = local.understand(text, st.session_state.get("last"))
+    first = command.split()[0].upper() if command else ""
+    problem = ""
+    if key and first not in CHANGES:  # let Gemini answer the question as asked
+        recent = [m for role, m in st.session_state.get("history", []) if role == "user"]
+        try:
+            stocks = local.find_stocks(text.lower().replace("?", " ").split())
+            if not stocks:  # spelling mistakes, or "it"
+                found, said = brain.understand(text, HELP, recent)
+                stocks = local.find_stocks(found.lower().split())
+                if not stocks:
+                    if said:
+                        return said
+                    command = found or command
+            if stocks:
+                st.session_state.last = stocks[0]
+                data = st.session_state.get("data") or extras.load()[0]
+                return answers.reply(text, stocks, recent, data.get("holdings"))
+        except Exception as e:
+            print("AI:", e)
+            problem = f"Gemini did not answer ({e}). Showing the standard report instead."
+        first = command.split()[0].upper() if command else ""
     if not command:
-        return answer or run(text)
-    first = command.split()[0].upper()
+        return answer or problem or ("I need a working Gemini key to answer that freely. "
+                                     "Without it, name a stock and I will analyse it.")
     if first in CHANGES:
         st.session_state.options.append((f"Yes: {command}", command))
         return f"I understood: **{command}**. Tap the button to confirm."
-    return run(command)
+    result = remember(command, run(command))
+    if problem and isinstance(result, dict):
+        result["text"] = problem + "\n\n" + result["text"]
+    elif problem:
+        result = problem + "\n\n" + result
+    return result
+
+
+def remember(command, reply):
+    """Keep the last stock named, so 'its news' works."""
+    stocks = local.find_stocks(command.lower().split())
+    if stocks:
+        st.session_state.last = stocks[0]
+    return reply
 
 
 def join(replies):
@@ -213,7 +258,7 @@ def run(text):
     if rest and rest[0] in ("NEWS", "NEW"):
         whole = symbols.exact(text) if rest[0] == "NEW" else None  # e.g. New India Assurance
         return lookup(whole) if whole else news(rest[1:])
-    if cmd in ("COMPANY", "COMPARE", "ASK", "EXPORT"):
+    if cmd in ("COMPANY", "COMPARE", "ASK", "EXPORT", "YEAR", "HISTORY", "REPORT", "GROWTH"):
         return company_command(cmd, args, text)
     if cmd == "MYNEWS":
         parts = [f"**{s}**\n" + "\n".join(map(link, extras.get_news(f"{s} share NSE", 3)))
@@ -301,6 +346,16 @@ def draw(df):
     st.caption("VWAP orange, EMA9 blue, EMA21 purple, Supertrend gray")
 
 
+def draw_years(df):
+    """One candle for each year."""
+    color = alt.condition("datum.Close >= datum.Open", alt.value("#22a06b"), alt.value("#e34935"))
+    base = alt.Chart(df).encode(x=alt.X("year:O", title=None))
+    chart = base.mark_rule().encode(y=alt.Y("Low:Q", title="Price"), y2="High:Q", color=color)
+    chart += base.mark_bar(size=14).encode(y="Open:Q", y2="Close:Q", color=color)
+    st.caption("Yearly candles")
+    st.altair_chart(chart, use_container_width=True)
+
+
 def show(role, msg):
     with st.chat_message(role):
         if isinstance(msg, dict):
@@ -310,6 +365,8 @@ def show(role, msg):
                 st.download_button("Download", content, name, "text/csv", key=f"file{id(msg)}")
             if "candles" in msg:
                 draw(msg["candles"])
+            if "yearly" in msg:
+                draw_years(msg["yearly"])
             for title, frame in msg.get("charts", []):
                 st.caption(title)
                 st.line_chart(frame)
