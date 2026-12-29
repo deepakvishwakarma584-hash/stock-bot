@@ -16,22 +16,20 @@ def command(text):
     if low in ("log", "alert log"):
         helpers.fill_log(st.session_state.setdefault("pending", []), datetime.datetime.now(phone.IST))
         return helpers.log_summary()
-    found = re.fullmatch(rf"(?:daily )?(?:loss )?limit ({NUMBER})", low)
-    if found:
-        st.session_state.limit = float(found.group(1))
-        st.session_state.pop("limit_told", None)
-        return f"Daily loss limit set to Rs {st.session_state.limit:g}."
     found = re.fullmatch(r"(?:test|past test|backtest) (.+)", low)
     if found:
         stocks = local.find_stocks(found.group(1).split())
         return helpers.backtest(stocks[0]) if stocks else None
     short = bool(re.match(rf"short \D*?{NUMBER}", low))
-    starts, stops = short or re.search(START, low), re.search(STOP, low)
+    # only a clear request starts monitoring, not any sentence with "watch" in it
+    starts = (short or re.match(r"(please |start )?(monitor|monitoring|track|watch)\b", low)
+              or re.search(r"\b(monitor|track) karo\b|\b(monitor|track|nazar)( rakho)?$", low))
+    stops = re.search(STOP, low)
     if re.search(r"\bstop[- ]?loss\b", low) and not starts:
         return None
     words = re.sub(f"{START}|{STOP}|{NUMBER}|^short", " ", low).split()
     stocks = local.find_stocks(words)
-    if stops and (starts or low.startswith(("exit", "stop", "band"))):
+    if stops and (re.search(START, low) or low.startswith(("exit", "stop", "band"))):
         chosen = stocks or ([] if words and not {"all", "now", "karo", "it", "sab"} & set(words) else list(watching))
         stopped = [s for s in chosen if close(s)]
         if stopped:
@@ -58,6 +56,16 @@ def command(text):
         stop = n[3] if len(n) > 3 else round(buy * (1 - 0.05 * side), 2)
     if target and stop and side * (target - stop) <= 0:
         return f"The stop-loss must be {'below' if side == 1 else 'above'} the target."
+    if target or stop or buy:  # reject numbers that cannot be prices
+        try:
+            price = float(yf.Ticker(symbol + ".NS").history(period="5d")["Close"].dropna().iloc[-1])
+        except Exception as e:
+            print(symbol, e)
+            return "I could not get the current price to check your numbers. Try again."
+        if any(abs(x / price - 1) > 0.3 for x in (target, stop, buy) if x):
+            return f"{symbol} is near Rs {price:.2f}. Your numbers are too far from it, please check."
+        if target and side * (target - price) <= 0:
+            return f"{symbol} is near Rs {price:.2f}, already past that target. Enter a new one."
     watching[symbol] = {"qty": qty, "buy": buy, "target": target, "stop": stop, "side": side,
                         "gap": max(side * (buy - stop), buy * 0.005) if buy else None,
                         "added": str(datetime.datetime.now(phone.IST).date()),
@@ -173,11 +181,14 @@ def update(symbol, item, now):
         base = item["buy"] if item["added"] == str(today) or before.empty else float(before.iloc[-1])
         item["day"], item["day_pl"] = str(today), (price - base) * item["qty"] * side
 
+    if item["stop"] and side * (price - item["stop"]) > 0:
+        item["hit"] = False
     if item["target"] and side * (price - item["target"]) >= 0:
         alerts.insert(0, ("target", "TARGET REACHED. Monitoring stopped"))
         done = True
     elif item["stop"] and side * (price - item["stop"]) <= 0:
-        alerts.insert(0, ("stop-loss", "WARNING, STOP LOSS HIT. Check your broker app"))
+        alerts.insert(0, ("" if item.get("hit") else "stop-loss", "WARNING, STOP LOSS HIT. Check your broker app"))
+        item["hit"] = True  # log it once, keep warning
     elif item["gap"]:  # trailing stop: it only moves in your favour
         better = round(price - side * item["gap"], 2)
         if side * (better - item["stop"]) > 0:
@@ -205,17 +216,6 @@ def update(symbol, item, now):
                 {"time": now.isoformat(timespec="seconds"), "symbol": symbol, "type": kind, "price": price})
     heads = "".join(f"{message}. " for _, message in alerts)
     return heads + ". ".join(parts) + ".", done
-
-
-def loss_limit(now):
-    today, limit = str(now.date()), st.session_state.get("limit")
-    total = sum(i["day_pl"] for i in st.session_state.monitor.values() if i.get("day") == today)
-    closed = st.session_state.get("closed", ("", 0))
-    total += closed[1] if closed[0] == today else 0
-    if limit and total <= -limit and st.session_state.get("limit_told") != today:
-        st.session_state.limit_told = today
-        return f"DAILY LOSS LIMIT REACHED. Loss today Rs {-total:.0f}. Consider stopping."
-    return ""
 
 
 @st.fragment(run_every=60)
@@ -248,10 +248,6 @@ def live():
                 close(symbol)
                 continue
         st.info(item["line"])
-    warning = loss_limit(now)
-    if warning:
-        st.error(warning)
-        spoken.insert(0, warning)
     try:
         helpers.fill_log(st.session_state.setdefault("pending", []), now)
     except Exception as e:

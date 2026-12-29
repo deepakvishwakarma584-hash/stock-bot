@@ -3,6 +3,7 @@ import altair as alt
 import streamlit as st
 import answer as answers
 import brain
+import brain_view
 import company
 import extras
 import local
@@ -32,6 +33,8 @@ if extras.cloud_ready() and not pin:
 
 HELP = """- TCS, state bank, or TCS, INFY: check stocks with AI
 - scan: your watchlist
+- brain SBIN: AI brain with chart
+- outlook: Next 15 min table for your watchlist
 - top news: market news and impact
 - news TCS: news, results and impact
 - year TCS: one year price analysis
@@ -40,7 +43,6 @@ HELP = """- TCS, state bank, or TCS, INFY: check stocks with AI
 - monitor SBIN 850 780: speak price and analysis every minute (target, stop-loss)
 - stop monitoring SBIN
 - short SBIN 10 800 760: monitor a short sale
-- limit 1000: warn at today's loss limit
 - log: how past alerts turned out
 - test SBIN: try the 5-minute signal on past data
 - history TCS: report for every year
@@ -168,6 +170,21 @@ def smart(text):
     if managed:
         return managed
     text = skills.apply_names(text)
+    words = text.lower().replace(",", " ").split()
+    if words and words[0] == "outlook":
+        stocks = local.find_stocks(words[1:])
+        if words[1:] and not stocks:
+            return "I couldn't find that stock. Example: outlook SBIN TCS"
+        data = st.session_state.get("data") or extras.load()[0]
+        stocks = stocks or data["watchlist"]
+        return brain_view.outlook(stocks) if stocks else "Your watchlist is empty. Use: add TCS"
+    if text.lower().startswith("brain "):
+        typed = text[6:].strip()
+        symbol = symbols.exact(typed)
+        if not symbol:
+            return options(typed, symbols.suggest(typed), "brain {}")
+        st.session_state.last = symbol
+        return brain_view.run(symbol)
     watching = monitor.command(text)
     if watching:
         return watching
@@ -396,6 +413,10 @@ def show(role, msg):
             if "file" in msg:
                 name, content = msg["file"]
                 st.download_button("Download", content, name, "text/csv", key=f"file{id(msg)}")
+            if "outlook" in msg:
+                brain_view.draw_outlook(msg["outlook"])
+            if "brain" in msg:
+                brain_view.draw(*msg["brain"])
             if "candles" in msg:
                 draw(msg["candles"])
             if "yearly" in msg:
@@ -406,6 +427,8 @@ def show(role, msg):
         else:
             st.markdown(msg)
 
+
+st.button("Next 15 min table", on_click=lambda: st.session_state.update(pick="outlook"))
 
 history = st.session_state.setdefault("history", [])
 for role, msg in history:
@@ -450,7 +473,7 @@ if st.session_state.get("monitor"):
     monitor.live()
 
 # reminder of what can be typed, with one-tap buttons for the last stock
-QUICK = (("Analysis", "{}"), ("Pattern", "pattern {}"), ("News", "news {}"), ("One year", "year {}"),
+QUICK = (("AI brain", "brain {}"), ("Analysis", "{}"), ("Pattern", "pattern {}"), ("News", "news {}"), ("One year", "year {}"),
          ("All years", "history {}"), ("Company", "company {}"), ("Growth", "growth {}"),
          ("Monitor", "monitor {}"), ("Stop", "stop monitoring {}"))
 
@@ -467,3 +490,5 @@ for row in range(0, len(QUICK), 3):
                       use_container_width=True)
 st.caption("Or type: pattern TCS, news TCS, year TCS, history TCS, company TCS, growth TCS, "
            "monitor TCS, compare TCS INFY, top news, portfolio, skills, help")
+
+brain_view.live()

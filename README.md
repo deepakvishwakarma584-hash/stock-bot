@@ -14,7 +14,7 @@ A Streamlit chat app for Indian (NSE) stocks. Signals can fail and are not finan
 9. Growth and NPA
 10. Every-minute monitoring
 11. News, breakout and volume alerts
-12. Trailing stop, loss limit, 3 PM reminder, short selling, alert log
+12. Trailing stop, 3 PM reminder, short selling, alert log
 13. Voice alerts and commands
 14. Teach your own words
 15. Live monitor, up to 3 stocks
@@ -47,9 +47,7 @@ A Streamlit chat app for Indian (NSE) stocks. Signals can fail and are not finan
 38. YouTube call checker
 
 ## Known bugs
-- Monitoring can start by mistake ("add SBIN to watch").
-- Unrealistic targets are accepted ("monitor SBIN for 2 days" sets Rs 2).
-- Stop-loss is logged every minute while price stays below it.
+The three monitor bugs found earlier are fixed (offline tests only).
 
 ## Files
 `app.py`, `answer.py`, `brain.py`, `brain_view.py`, `company.py`, `extras.py`, `helpers.py`, `local.py`, `monitor.py`, `phone.py`, `signals.py`, `skills.py`, `symbols.py`, `trading_brain.py`, `voice_input.py`, `requirements.txt`
