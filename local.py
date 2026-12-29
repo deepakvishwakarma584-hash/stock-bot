@@ -72,6 +72,15 @@ def understand(text, last=None):
         if has(term) and (has("what is", "what are", "meaning", "explain", "kya hai", "kya hota") or words == term.split()):
             return "", meaning
 
+    simple = {"help": ("what can you do", "help", "kya kar sakte"),
+              "watchlist": ("show my watchlist", "my watchlist", "meri list", "watchlist dikhao"),
+              "scan": ("scan", "check my watchlist", "watchlist check"),
+              "nifty50": ("nifty50", "nifty 50", "strong stocks", "best stocks", "achhe share"),
+              "stats": ("stats", "gap history", "weekday history"),
+              "mynews": ("mynews", "my news", "meri news", "watchlist news")}
+    for command, phrases in simple.items():
+        if has(*phrases) and not find_stocks(words):
+            return command, ""
     stocks = find_stocks(words)
     if not stocks and last and has("it", "its", "iska", "uska", "iski", "uski"):
         stocks = [last]
@@ -87,6 +96,16 @@ def understand(text, last=None):
             return "top news", ""
         return "", ""
     s = stocks[0]
+    if has("remove", "delete", "hatao", "nikalo"):
+        return ("unalert " + s if has("alert") else "remove " + " ".join(stocks)), ""
+    if has("add", "jodo", "dalo") and not has("bought", "buy"):
+        return "add " + " ".join(stocks), ""
+    if has("alert", "notify", "batana jab"):
+        return (f"alert {s} " + " ".join(numbers[:2]), "") if numbers else ("", f"At what price? Example: alert {s} 750 850")
+    if has("export", "download", "excel"):
+        return f"export {s}", ""
+    if has("how many shares", "kitne share", "quantity", "position size") and numbers:
+        return f"size {s} {numbers[-1]}", ""
     if has("compare", "vs", "versus", "better") and len(stocks) > 1:
         return "compare " + " ".join(stocks[:4]), ""
     if has("bought", "buyed", "kharida", "liye", "liya") or has("buy") and len(numbers) >= 2:
@@ -95,6 +114,8 @@ def understand(text, last=None):
         return f"buy {s} " + " ".join(numbers[:3]), ""
     if has("sold", "becha"):
         return f"sell {s}", ""
+    if has("pattern", "predict", "prediction", "odds", "chance", "chances", "badhega", "girega"):
+        return f"pattern {s}", ""
     if has("growth", "npa", "npas", "bad loans", "loan growth"):
         return f"growth {s}", ""
     if calendar:

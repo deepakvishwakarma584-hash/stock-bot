@@ -20,7 +20,7 @@ def facts(symbol):
 
     parts = [f"=== {symbol} ==="]
     for title, get in (("Daily signals", daily), ("Trend and levels", lambda: extras.chart_analysis(symbol)["text"]),
-                       ("Year by year", years), ("Latest intraday session and buy plan", live),
+                       ("Year by year", years), ("What happened after similar charts", lambda: company.pattern_odds(symbol)), ("Latest intraday session and buy plan", live),
                        ("Key numbers", lambda: str(company.ratios(yf.Ticker(symbol + ".NS").info))),
                        ("Latest quarter", lambda: extras.results(symbol)),
                        ("Growth and NPA", lambda: company.growth(symbol)),

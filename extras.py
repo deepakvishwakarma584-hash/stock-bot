@@ -425,12 +425,24 @@ def ai_alerts(data, state, send):
             print(s, e)
 
 
-def ask(prompt):
+def ask(prompt, audio=None):
+    """Ask Gemini. `audio` is an optional WAV recording."""
+    content = [{"text": prompt}]
+    if audio:
+        content.append({"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(audio).decode()}})
     model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
     req = urllib.request.Request(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        data=json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode(),
-        headers={"Content-Type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        parts = json.load(resp)["candidates"][0]["content"]["parts"]
+        data=json.dumps({"contents": [{"parts": content}]}).encode(),
+        headers={"Content-Type": "application/json",
+                 "x-goog-api-key": os.environ["GEMINI_API_KEY"].strip().strip('"\'\u201c\u201d')})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            parts = json.load(resp)["candidates"][0]["content"]["parts"]
+    except urllib.error.HTTPError as err:
+        try:  # show Google's own reason, not just the error number
+            reason = json.load(err)["error"]["message"]
+        except Exception:
+            reason = err.reason
+        raise RuntimeError(f"Gemini error {err.code}: {reason}") from None
     return "".join(p.get("text", "") for p in parts)

@@ -6,6 +6,10 @@ import brain
 import company
 import extras
 import local
+import monitor
+import phone
+import skills
+import voice_input
 import symbols
 from signals import analyse, summary
 
@@ -31,7 +35,16 @@ HELP = """- TCS, state bank, or TCS, INFY: check stocks with AI
 - top news: market news and impact
 - news TCS: news, results and impact
 - year TCS: one year price analysis
+- teach morning check = scan: teach me your own words
+- skills / forget morning check
+- monitor SBIN 850 780: speak price and analysis every minute (target, stop-loss)
+- stop monitoring SBIN
+- short SBIN 10 800 760: monitor a short sale
+- limit 1000: warn at today's loss limit
+- log: how past alerts turned out
+- test SBIN: try the 5-minute signal on past data
 - history TCS: report for every year
+- pattern TCS: what happened after similar charts in 5 years
 - growth SBIN: sales, profit, loan growth and NPA news
 - report TCS 2024: one year, month by month
 - company TCS: key numbers, yearly results, pros and cons
@@ -130,6 +143,8 @@ def company_command(cmd, args, text):
         if not data:
             return "Financial data is not available."
         return {"text": f"Financials for {found[0]} are ready.", "file": (f"{found[0]}.csv", data)}
+    if cmd == "PATTERN":
+        return company.pattern_odds(found[0])
     if cmd == "GROWTH":
         return company.growth(found[0])
     if cmd == "HISTORY":
@@ -149,6 +164,19 @@ CHANGES = ("BUY", "SELL", "ADD", "REMOVE", "ALERT", "UNALERT")
 def smart(text):
     """Run clear commands directly. Then try the built-in brain, then Gemini if there is a key."""
     key = os.environ.get("GEMINI_API_KEY")
+    managed = skills.manage(text)
+    if managed:
+        return managed
+    text = skills.apply_names(text)
+    watching = monitor.command(text)
+    if watching:
+        return watching
+    taught = skills.recall(text)
+    if taught:
+        if taught.split()[0].upper() in CHANGES:
+            st.session_state.options.append((f"Yes: {taught}", taught))
+            return f"You taught me this means **{taught}**. Tap the button to confirm."
+        return remember(taught, run(taught))
     if text.lower().strip(" !.?") in ("hi", "hii", "hello", "hey", "namaste"):
         return ("Hello! Ask me about any stock, for example: 'SBI every year report'. "
                 f"Built-in brain is on (no key needed). Gemini is {'on' if key else 'off'}.")
@@ -176,6 +204,10 @@ def smart(text):
             print("AI:", e)
             problem = f"Gemini did not answer ({e}). Showing the standard report instead."
         first = command.split()[0].upper() if command else ""
+    if not command and not answer:
+        st.session_state.unknown = text
+        problem = problem or ("I didn't understand that yet. Teach me by typing 'means' and the command, "
+                              "for example: means news SBIN")
     if not command:
         return answer or problem or ("I need a working Gemini key to answer that freely. "
                                      "Without it, name a stock and I will analyse it.")
@@ -209,6 +241,7 @@ def options(typed, found, command="{}"):
     """Ask which stock was meant. Tapping a button runs the command with that symbol."""
     if not found:
         return f"I couldn't find '{typed}'. Try the company name."
+    st.session_state.misspelt = typed
     st.session_state.options += [(f"{s} - {n}", command.format(s)) for s, n in found]
     return f"I couldn't find '{typed}'. Did you mean one of these? Tap a button below."
 
@@ -258,7 +291,7 @@ def run(text):
     if rest and rest[0] in ("NEWS", "NEW"):
         whole = symbols.exact(text) if rest[0] == "NEW" else None  # e.g. New India Assurance
         return lookup(whole) if whole else news(rest[1:])
-    if cmd in ("COMPANY", "COMPARE", "ASK", "EXPORT", "YEAR", "HISTORY", "REPORT", "GROWTH"):
+    if cmd in ("COMPANY", "COMPARE", "ASK", "EXPORT", "YEAR", "HISTORY", "REPORT", "GROWTH", "PATTERN"):
         return company_command(cmd, args, text)
     if cmd == "MYNEWS":
         parts = [f"**{s}**\n" + "\n".join(map(link, extras.get_news(f"{s} share NSE", 3)))
@@ -378,25 +411,59 @@ history = st.session_state.setdefault("history", [])
 for role, msg in history:
     show(role, msg)
 
+spoken = voice_input.listen()
 typed = st.chat_input("Ask me anything about a stock")
-prompt = st.session_state.pop("pick", None) or typed
+prompt = st.session_state.pop("pick", None) or typed or spoken
 if prompt and prompt.strip(" ,"):
     st.session_state.options = []
     st.chat_message("user").markdown(prompt)
     with st.spinner("Checking..."):
         try:
-            reply = smart(prompt)
+            # a misheard word must never change saved data without a tap
+            if prompt == spoken and prompt.split()[0].upper() in CHANGES:
+                st.session_state.options.append((f"Yes: {prompt}", prompt))
+                reply = f"I heard: **{prompt}**. Tap the button to confirm."
+            else:
+                reply = smart(prompt)
         except (IndexError, ValueError):
             reply = "I couldn't read that. Type help to see the format."
         except Exception as e:
             reply = f"Something failed: {e}"
     show("assistant", reply)
     history += [("user", prompt), ("assistant", reply)]
+    if prompt == spoken:
+        voice_input.say(reply)
 
 
 def choose(command):
+    typed = st.session_state.pop("misspelt", None)
+    if typed and symbols.exact(command.split()[-1]):
+        skills.learn_name(typed, command.split()[-1].upper())
     st.session_state.pick = command
 
 
 for i, (label, command) in enumerate(st.session_state.get("options", [])):
     st.button(label, key=f"option{i}", on_click=choose, args=(command,))
+
+phone.panel()
+if st.session_state.get("monitor"):
+    monitor.live()
+
+# reminder of what can be typed, with one-tap buttons for the last stock
+QUICK = (("Analysis", "{}"), ("Pattern", "pattern {}"), ("News", "news {}"), ("One year", "year {}"),
+         ("All years", "history {}"), ("Company", "company {}"), ("Growth", "growth {}"),
+         ("Monitor", "monitor {}"), ("Stop", "stop monitoring {}"))
+
+
+def quick(command):
+    st.session_state.pick = command
+
+
+stock = st.session_state.get("last", "SBIN")
+st.caption(f"Tap for {stock}:")
+for row in range(0, len(QUICK), 3):
+    for column, (label, command) in zip(st.columns(3), QUICK[row:row + 3]):
+        column.button(label, key=f"quick_{label}", on_click=quick, args=(command.format(stock),),
+                      use_container_width=True)
+st.caption("Or type: pattern TCS, news TCS, year TCS, history TCS, company TCS, growth TCS, "
+           "monitor TCS, compare TCS INFY, top news, portfolio, skills, help")

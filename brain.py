@@ -19,7 +19,7 @@ def is_command(text):
     if cmd == "TOP" and args[0] in ("NEWS", "NEW"):
         cmd, args = "NEWS", args[1:]
     name = " ".join(args)
-    if cmd in ("AI", "NEWS", "INTRADAY", "CHART", "COMPANY", "EXPORT", "YEAR", "HISTORY", "GROWTH", "UNALERT", "SELL"):
+    if cmd in ("AI", "NEWS", "INTRADAY", "CHART", "COMPANY", "EXPORT", "YEAR", "HISTORY", "GROWTH", "PATTERN", "UNALERT", "SELL"):
         return len(args) <= 1 or bool(symbols.exact(name))
     if cmd in ("ADD", "REMOVE", "COMPARE"):
         return all(symbols.exact(a) for a in args)

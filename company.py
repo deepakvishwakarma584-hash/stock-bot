@@ -265,3 +265,58 @@ def growth(symbol):
     lines += ["", "NPA figures are not in Yahoo data. Confirm them in the company's results on "
                   f"[NSE](https://www.nseindia.com/get-quotes/equity?symbol={symbol.replace('&', '%26')})."]
     return "\n".join(lines)
+
+
+def pattern_odds(symbol):
+    """Days in the last 5 years that looked like today, and what the price did afterwards."""
+    df = yf.Ticker(symbol + ".NS").history(period="7y").dropna(subset=["Close"])
+    if len(df) < 500:
+        return "Not enough past data for a pattern study (about 2 years is needed)."
+    close = df["Close"]
+    d = close.diff()
+    up = d.clip(lower=0).ewm(alpha=1 / 14, adjust=False).mean()
+    down = (-d.clip(upper=0)).ewm(alpha=1 / 14, adjust=False).mean()
+    rsi = 100 - 100 / (1 + up / down)
+    macd = close.ewm(span=12, adjust=False).mean() - close.ewm(span=26, adjust=False).mean()
+    sma50, sma200 = close.rolling(50).mean(), close.rolling(200).mean()
+    state = pd.DataFrame({"above50": close > sma50, "long": sma50 > sma200,
+                          "rsi": pd.cut(rsi, [-1, 40, 60, 101], labels=False),
+                          "macd": macd > macd.ewm(span=9, adjust=False).mean()})[sma200.notna()]
+    state = state[state.index >= df.index[-1] - pd.DateOffset(years=5)]
+    now = state.iloc[-1]
+    same = (state == now).all(axis=1)
+    lines = [f"**{symbol}: pattern study, {state.index[0]:%b %Y} to {state.index[-1]:%b %Y}**", "",
+             "Today's pattern: "
+             f"price {'above' if now['above50'] else 'below'} 50-day average, "
+             f"50-day {'above' if now['long'] else 'below'} 200-day, "
+             f"RSI {rsi.iloc[-1]:.0f}, MACD {'up' if now['macd'] else 'down'}", ""]
+    edges = []
+    for days in (5, 10, 20):
+        later = (close.shift(-days) / close - 1).reindex(state.index) * 100
+        # count matches at least `days` apart, so one long move is not counted many times
+        picked, last = [], -days
+        for i, (match, value) in enumerate(zip(same, later)):
+            if match and value == value and i - last >= days:
+                picked.append(value)
+                last = i
+        if not picked:
+            lines.append(f"- After {days} days: no similar case found")
+            continue
+        rose = sum(v > 0 for v in picked) / len(picked) * 100
+        usual = (later.dropna() > 0).mean() * 100
+        lines.append(f"- After {days} days: price was higher {rose:.0f}% of the time ({len(picked)} cases, "
+                     f"any day {usual:.0f}%). Average {sum(picked) / len(picked):+.1f}%, "
+                     f"worst {min(picked):+.1f}%, best {max(picked):+.1f}%")
+        if len(picked) >= 20:
+            edges.append(rose - usual)
+    if not edges:
+        verdict = "Too few similar cases to judge. Do not rely on this."
+    elif all(e >= 10 for e in edges):
+        verdict = "In the past this pattern did better than usual. It is a tilt, not a certainty."
+    elif all(e <= -10 for e in edges):
+        verdict = "In the past this pattern did worse than usual. Be careful."
+    else:
+        verdict = "No clear edge: this pattern behaved much like any other day."
+    lines += ["", f"**Result:** {verdict}", "",
+              "Daily data only. News and results can change everything, and costs are not included."]
+    return "\n".join(lines)
