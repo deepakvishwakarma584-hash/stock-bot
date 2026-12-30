@@ -176,6 +176,11 @@ def all_graphs(symbol, stocks):
         st.caption("Nifty data not available.")
     st.markdown("**Watchlist today**")
     heatmap(stocks)
+    try:
+        extra_graphs(symbol)
+    except Exception as e:
+        print("extra:", e)
+        st.caption("Intraday extra graphs not available.")
     st.markdown("**Yearly sales and profit (Rs crore)**")
     try:
         t = yf.Ticker(symbol + ".NS").income_stmt
@@ -216,3 +221,23 @@ def show(kind, symbol=None):
     except Exception as e:
         print("graphics:", e)
         st.caption("This graph is not available right now.")
+
+
+def extra_graphs(symbol):
+    """Three intraday graphics: range position, distance from VWAP and volume by time of day."""
+    df = last_day(bars(symbol + ".NS"))
+    price = float(df.Close.iloc[-1])
+    low, high = float(df.Low.min()), float(df.High.max())
+    st.markdown("**Where price sits in today's range**")
+    share = (price - low) / (high - low) if high > low else 0.5
+    st.progress(min(max(share, 0.0), 1.0), text=f"Rs {price:.2f} · low {low:.2f} · high {high:.2f}")
+    vwap = float(((df.High + df.Low + df.Close) / 3 * df.Volume).sum() / df.Volume.sum())
+    gap = (price / vwap - 1) * 100
+    st.markdown("**Distance from VWAP**")
+    st.metric("Price vs VWAP", f"{gap:+.2f}%", "above VWAP" if gap > 0 else "below VWAP")
+    st.markdown("**Volume by 30-minute slot**")
+    slots = df.Volume.groupby(df.index.floor("30min")).sum().reset_index()
+    slots.columns = ["Slot", "Volume"]
+    slots["Slot"] = slots.Slot.dt.strftime("%H:%M")
+    st.altair_chart(alt.Chart(slots).mark_bar().encode(
+        x=alt.X("Slot:N", sort=None, title=None), y=alt.Y("Volume:Q", title="Shares")), use_container_width=True)

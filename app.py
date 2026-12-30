@@ -453,16 +453,28 @@ if st.session_state.get("page") == "view":
     if st.button("‹ Back", key="view_back"):
         st.session_state.page = "home"
         st.rerun()
-    label, command = st.session_state.get("view", ("Result", ""))
+    label, template = st.session_state.get("view", ("Result", ""))
     st.header(label)
-    with st.spinner("Checking..."):
-        try:
-            reply = smart(command)
-        except (IndexError, ValueError):
-            reply = "I couldn't read that. Type help to see the format."
-        except Exception as e:
-            reply = f"Something failed: {e}"
-    show("assistant", reply)
+    key = f"stock_{label}"
+    st.text_input("Stock for this page", key=key, placeholder="Type a stock, for example TCS")
+    st.caption("Suggestions:")
+    with st.container(horizontal=True):
+        for name in ("SBIN", "TCS", "RELIANCE", "INFY"):
+            st.button(name, key=f"pick_{label}_{name}", on_click=lambda n=name: st.session_state.update({key: n}))
+    typed = (st.session_state.get(key) or "").strip()
+    found = local.find_stocks(typed.split()) if typed else ["SBIN"]
+    if not found:
+        st.warning("I couldn't find that stock. Try the company name or a symbol like TCS.")
+    else:
+        st.caption(f"Showing {found[0]}")
+        with st.spinner("Checking..."):
+            try:
+                reply = smart(template.format(found[0]))
+            except (IndexError, ValueError):
+                reply = "I couldn't read that. Type help to see the format."
+            except Exception as e:
+                reply = f"Something failed: {e}"
+        show("assistant", reply)
     st.stop()
 
 typed = st.chat_input("Ask me anything about a stock")
