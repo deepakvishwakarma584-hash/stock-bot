@@ -23,6 +23,9 @@ TERMS = {
 }
 
 # words that are never a stock name
+# tickers that are also everyday words: only match them by company name, never the bare word
+WORD_TICKERS = {"idea", "good", "next", "hero", "well", "sail", "one", "mood", "gold", "power"}
+
 SKIP = set("""a an the is are was were be of for to in on at with and or me my i you it its this that what whats
 say says tell show give get how about please can could will would should do does did today now share shares stock
 price analysis analyse analyze report details detail chart candle candles indicator indicators news new top year
@@ -43,7 +46,7 @@ def find_stocks(words):
                 continue
             phrase = " ".join(part)
             symbol = ALIASES.get(phrase) or names.get(symbols.clean(phrase))
-            if not symbol and size == 1 and part[0].upper() in known:
+            if not symbol and size == 1 and part[0].upper() in known and part[0] not in WORD_TICKERS:
                 symbol = part[0].upper()
             if symbol:
                 found.append(symbol)
