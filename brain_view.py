@@ -4,7 +4,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 import yfinance as yf
-import extras, graphics, trading_brain
+import extras, graphics, skills_risk, trading_brain
 
 
 def bars(ticker, interval="5m"):
@@ -117,6 +117,13 @@ def run(symbol):
     if "entry" in result:
         lines += ["", f"Entry Rs {result['entry']}, stop Rs {result['stop']}, target Rs {result['target']}, "
                       f"quantity {result['qty']}"]
+    if "entry" in result:
+        verdict, note = skills_risk.risk_check(result, now=now)
+        lines += ["", f"Risk check: **{verdict}**, {note}"]
+        if result["outlook"].startswith("LEAN"):
+            side = 1 if result["outlook"] == "LEAN UP" else -1
+            plan = skills_risk.exit_plan(result["entry"], result["stop"], side)
+            lines.append(f"Exit plan: stop Rs {plan['stop']}, 1R target Rs {plan['target_1r']}, flat by {plan['close_out']}")
     if os.environ.get("GEMINI_API_KEY"):
         try:
             lines += ["", extras.ask("Explain this result in 3 short lines of simple English. Do not change the "
