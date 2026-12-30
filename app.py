@@ -5,6 +5,7 @@ import answer as answers
 import brain
 import brain_view
 import graphics
+import monitor_page
 import company
 import extras
 import local
@@ -444,6 +445,26 @@ for role, msg in history:
     show(role, msg)
 
 spoken = voice_input.listen()
+if st.session_state.get("page") == "monitor":
+    monitor_page.render()
+    st.stop()
+
+if st.session_state.get("page") == "view":
+    if st.button("‹ Back", key="view_back"):
+        st.session_state.page = "home"
+        st.rerun()
+    label, command = st.session_state.get("view", ("Result", ""))
+    st.header(label)
+    with st.spinner("Checking..."):
+        try:
+            reply = smart(command)
+        except (IndexError, ValueError):
+            reply = "I couldn't read that. Type help to see the format."
+        except Exception as e:
+            reply = f"Something failed: {e}"
+    show("assistant", reply)
+    st.stop()
+
 typed = st.chat_input("Ask me anything about a stock")
 prompt = st.session_state.pop("pick", None) or typed or spoken
 if prompt and prompt.strip(" ,"):
@@ -484,11 +505,16 @@ if st.session_state.get("monitor"):
 # reminder of what can be typed, with one-tap buttons for the last stock
 QUICK = (("All graphs", "charts {}"), ("Scorecard", "scorecard"), ("Practice P&L", "profit"), ("AI brain", "brain {}"), ("Analysis", "{}"), ("Pattern", "pattern {}"), ("News", "news {}"), ("One year", "year {}"),
          ("All years", "history {}"), ("Company", "company {}"), ("Growth", "growth {}"),
-         ("Monitor", "monitor {}"), ("Stop", "stop monitoring {}"))
+         ("Monitor", "page:monitor"), ("Stop", "stop monitoring {}"))
 
 
-def quick(command):
-    st.session_state.pick = command
+def quick(label, command):
+    """Monitor opens its own page; every other button opens a page showing its result."""
+    if command.startswith("page:"):
+        st.session_state.page = command[5:]
+        return
+    st.session_state.page = "view"
+    st.session_state.view = (label, command)
 
 
 stock = st.session_state.get("last", "SBIN")
@@ -496,7 +522,15 @@ st.caption(f"Tap for {stock}:")
 for row in range(0, len(QUICK), 2):
     with st.container(horizontal=True):
         for label, command in QUICK[row:row + 2]:
-            st.button(label, key=f"quick_{label}", on_click=quick, args=(command.format(stock),), width="stretch")
+            st.button(label, key=f"quick_{label}", on_click=quick, args=(label, command.format(stock)), width="stretch")
+def next_stock():
+    """Move the quick buttons to the next stock in the watchlist (or a default list)."""
+    names = (st.session_state.get("data") or {}).get("watchlist") or ["SBIN", "TCS", "RELIANCE", "INFY", "HDFCBANK"]
+    current = st.session_state.get("last", "SBIN")
+    st.session_state.last = names[(names.index(current) + 1) % len(names)] if current in names else names[0]
+
+
+st.button("Next stock", key="next_stock", on_click=next_stock, width="stretch")
 st.caption("Or type: pattern TCS, news TCS, year TCS, history TCS, company TCS, growth TCS, "
            "monitor TCS, compare TCS INFY, top news, portfolio, skills, help")
 
