@@ -4,11 +4,11 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 import yfinance as yf
-import extras, trading_brain
+import extras, graphics, trading_brain
 
 
-def bars(ticker):
-    df = yf.Ticker(ticker).history(period="5d", interval="5m").dropna(subset=["Close"])
+def bars(ticker, interval="5m"):
+    df = yf.Ticker(ticker).history(period="5d", interval=interval).dropna(subset=["Close"])
     if len(df):
         df.index = df.index.tz_convert("Asia/Kolkata").tz_localize(None)
     return df
@@ -42,6 +42,28 @@ def cached_news(symbol):
     return news_score(extras.get_news(f"{symbol} share NSE", 5, days=1))
 
 
+def card(r):
+    """Verdict, score bar and eight colored tiles. Only fixed text goes into the HTML."""
+    look = {"LEAN UP": ("#1D9E75", "▲"), "LEAN DOWN": ("#E24B4A", "▼")}
+    color, mark = look.get(r["outlook"], ("#888888", "●"))
+    score = r.get("score")
+    title = f"{mark} {r['outlook']}" + (f" {score:+d} of 8" if score is not None else "")
+    html = f'<div style="text-align:center;font-size:24px;font-weight:600;color:{color}">{title}</div>'
+    if "votes" in r:
+        bar = "".join(f'<div style="height:14px;background:{color if i < abs(score) else "#bbbbbb"}"></div>'
+                      for i in range(8))
+        tiles = ""
+        for name, v in r["votes"].items():
+            shade, sign = {1: ("#1D9E75", "▲"), -1: ("#E24B4A", "▼"), 0: ("#888888", "●")}[v]
+            tiles += (f'<div style="background:{shade};color:white;border-radius:8px;padding:10px;'
+                      f'font-weight:600">{sign} {name}</div>')
+        html += (f'<div style="display:grid;grid-template-columns:repeat(8,1fr);gap:3px;margin:8px 0">{bar}</div>'
+                 f'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">{tiles}</div>')
+    else:
+        html += f'<div style="text-align:center">{", ".join(r["why"])}</div>'
+    return html + '<div style="text-align:center;margin:6px 0">Untested, not a prediction</div>'
+
+
 @st.fragment(run_every=60)
 def live():
     """Live price, score, eight checks and chart for the last stock asked."""
@@ -57,18 +79,18 @@ def live():
         candles = [{"time": t.to_pydatetime(), "open": float(r.Open), "high": float(r.High), "low": float(r.Low),
                     "close": float(r.Close), "volume": float(r.Volume)} for t, r in df.iterrows()]
         r = trading_brain.analyse(candles, cached_news(symbol), nifty_direction(now), now=now)
-        score = f" ({r['score']:+d} of 8)" if "score" in r else ""
-        box = {"LEAN UP": st.success, "LEAN DOWN": st.error}.get(r["outlook"], st.info)
-        box(f"**{r['outlook']}{score}** - untested, not a prediction")
-        if "votes" in r:
-            marks = {1: ":green[▲ {}]", -1: ":red[▼ {}]", 0: ":gray[● {}]"}
-            st.markdown("  \n".join(marks[v].format(k) for k, v in r["votes"].items()))
-        else:
-            st.caption(", ".join(r["why"]))
+        st.markdown(card(r), unsafe_allow_html=True)
+        if "score" in r:
+            graphics.gauge(r["score"])
+        graphics.record(symbol, r, price)
+        size = st.radio("Candles", ["5 minutes", "1 minute"], horizontal=True)
+        lines = graphics.levels(df)
+        if size == "1 minute":
+            df = bars(symbol + ".NS", "1m")
         day = df[df.index.date == df.index.date[-1]].copy()
         day["VWAP"] = ((day.High + day.Low + day.Close) / 3 * day.Volume).cumsum() / day.Volume.cumsum()
         day.index.name = "Time"
-        draw(day.reset_index(), {k: r[k] for k in ("entry", "stop", "target") if k in r})
+        draw(day.reset_index(), {**lines, **{k: r[k] for k in ("entry", "stop", "target") if k in r}})
     except Exception as e:
         print("live:", e)
         st.caption("Live price is not available. Check your broker app.")
@@ -118,12 +140,13 @@ def draw(df, levels):
     chart = base.mark_rule().encode(y=alt.Y("Low:Q", scale=scale, title="Price"), y2="High:Q", color=color)
     chart += base.mark_bar(size=4).encode(y="Open:Q", y2="Close:Q", color=color)
     chart += base.mark_line(color="orange").encode(y="VWAP:Q")
-    for name, shade in (("entry", "blue"), ("stop", "red"), ("target", "green")):
+    for name, shade in (("entry", "blue"), ("stop", "red"), ("target", "green"),
+                        ("support", "purple"), ("resistance", "brown")):
         if name in levels:
             chart += alt.Chart(pd.DataFrame({"y": [levels[name]]})).mark_rule(
                 color=shade, strokeDash=[6, 4]).encode(y="y:Q")
     st.altair_chart(chart, use_container_width=True)
-    st.caption("VWAP orange, entry blue, stop red, target green")
+    st.caption("VWAP orange, entry blue, stop red, target green, support purple, resistance brown")
     st.bar_chart(df.set_index("Time")["Volume"], height=150)
 
 

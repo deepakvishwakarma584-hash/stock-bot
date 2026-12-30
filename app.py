@@ -4,6 +4,7 @@ import streamlit as st
 import answer as answers
 import brain
 import brain_view
+import graphics
 import company
 import extras
 import local
@@ -34,6 +35,8 @@ if extras.cloud_ready() and not pin:
 HELP = """- TCS, state bank, or TCS, INFY: check stocks with AI
 - scan: your watchlist
 - brain SBIN: AI brain with chart
+- charts SBIN, scorecard, profit: graphs
+- practice buy SBIN 10, practice sell SBIN: practice trade
 - outlook: Next 15 min table for your watchlist
 - top news: market news and impact
 - news TCS: news, results and impact
@@ -170,6 +173,9 @@ def smart(text):
     if managed:
         return managed
     text = skills.apply_names(text)
+    drawn = graphics.command(text)
+    if drawn:
+        return drawn
     words = text.lower().replace(",", " ").split()
     if words and words[0] == "outlook":
         stocks = local.find_stocks(words[1:])
@@ -413,6 +419,8 @@ def show(role, msg):
             if "file" in msg:
                 name, content = msg["file"]
                 st.download_button("Download", content, name, "text/csv", key=f"file{id(msg)}")
+            if "gfx" in msg:
+                graphics.show(*msg["gfx"])
             if "outlook" in msg:
                 brain_view.draw_outlook(msg["outlook"])
             if "brain" in msg:
@@ -430,6 +438,7 @@ def show(role, msg):
 
 st.button("Next 15 min table", on_click=lambda: st.session_state.update(pick="outlook"))
 
+top = st.container()  # live price sits here, filled at the end
 history = st.session_state.setdefault("history", [])
 for role, msg in history:
     show(role, msg)
@@ -473,7 +482,7 @@ if st.session_state.get("monitor"):
     monitor.live()
 
 # reminder of what can be typed, with one-tap buttons for the last stock
-QUICK = (("AI brain", "brain {}"), ("Analysis", "{}"), ("Pattern", "pattern {}"), ("News", "news {}"), ("One year", "year {}"),
+QUICK = (("All graphs", "charts {}"), ("Scorecard", "scorecard"), ("Practice P&L", "profit"), ("AI brain", "brain {}"), ("Analysis", "{}"), ("Pattern", "pattern {}"), ("News", "news {}"), ("One year", "year {}"),
          ("All years", "history {}"), ("Company", "company {}"), ("Growth", "growth {}"),
          ("Monitor", "monitor {}"), ("Stop", "stop monitoring {}"))
 
@@ -484,11 +493,12 @@ def quick(command):
 
 stock = st.session_state.get("last", "SBIN")
 st.caption(f"Tap for {stock}:")
-for row in range(0, len(QUICK), 3):
-    for column, (label, command) in zip(st.columns(3), QUICK[row:row + 3]):
-        column.button(label, key=f"quick_{label}", on_click=quick, args=(command.format(stock),),
-                      use_container_width=True)
+for row in range(0, len(QUICK), 2):
+    with st.container(horizontal=True):
+        for label, command in QUICK[row:row + 2]:
+            st.button(label, key=f"quick_{label}", on_click=quick, args=(command.format(stock),), width="stretch")
 st.caption("Or type: pattern TCS, news TCS, year TCS, history TCS, company TCS, growth TCS, "
            "monitor TCS, compare TCS INFY, top news, portfolio, skills, help")
 
-brain_view.live()
+with top:
+    brain_view.live()
