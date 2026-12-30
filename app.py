@@ -455,6 +455,14 @@ if st.session_state.get("page") == "view":
         st.rerun()
     label, template = st.session_state.get("view", ("Result", ""))
     st.header(label)
+    if "{}" not in template:  # no stock needed (scorecard, practice P&L, stop all)
+        with st.spinner("Checking..."):
+            try:
+                reply = smart(template)
+            except Exception as e:
+                reply = f"Something failed: {e}"
+        show("assistant", reply)
+        st.stop()
     key = f"stock_{label}"
     st.text_input("Stock for this page", key=key, placeholder="Type a stock, for example TCS")
     st.caption("Suggestions:")
@@ -480,6 +488,9 @@ if st.session_state.get("page") == "view":
 typed = st.chat_input("Ask me anything about a stock")
 prompt = st.session_state.pop("pick", None) or typed or spoken
 if prompt and prompt.strip(" ,"):
+    named = local.find_stocks(prompt.lower().replace(",", " ").split())
+    if named:  # any stock typed in chat becomes the stock shown in the live panel
+        st.session_state.last = named[0]
     st.session_state.options = []
     st.chat_message("user").markdown(prompt)
     with st.spinner("Checking..."):
@@ -517,7 +528,7 @@ if st.session_state.get("monitor"):
 # reminder of what can be typed, with one-tap buttons for the last stock
 QUICK = (("All graphs", "charts {}"), ("Scorecard", "scorecard"), ("Practice P&L", "profit"), ("AI brain", "brain {}"), ("Analysis", "{}"), ("Pattern", "pattern {}"), ("News", "news {}"), ("One year", "year {}"),
          ("All years", "history {}"), ("Company", "company {}"), ("Growth", "growth {}"),
-         ("Monitor", "page:monitor"), ("Stop", "stop monitoring {}"))
+         ("Monitor", "page:monitor"), ("Stop", "stop monitoring all"))
 
 
 def quick(label, command):
@@ -534,7 +545,7 @@ st.caption(f"Tap for {stock}:")
 for row in range(0, len(QUICK), 2):
     with st.container(horizontal=True):
         for label, command in QUICK[row:row + 2]:
-            st.button(label, key=f"quick_{label}", on_click=quick, args=(label, command.format(stock)), width="stretch")
+            st.button(label, key=f"quick_{label}", on_click=quick, args=(label, command), width="stretch")
 def next_stock():
     """Move the quick buttons to the next stock in the watchlist (or a default list)."""
     names = (st.session_state.get("data") or {}).get("watchlist") or ["SBIN", "TCS", "RELIANCE", "INFY", "HDFCBANK"]
