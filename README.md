@@ -1,76 +1,40 @@
 # Stock Signal Bot
 
-A Streamlit chat app for Indian (NSE) stocks. Signals can fail and are not financial advice. It has not been tested with live market data.
-
-## Features in the app
-1. Spelling suggestions
-2. Stock news and impact
-3. AI answers (needs a Gemini key)
-4. English and Hinglish
-5. Intraday trend, candles, volume, indicators
-6. Yearly reports
-7. Buy price, stop-loss, target
-8. Company details, comparison, export
-9. Growth and NPA
-10. Every-minute monitoring
-11. News, breakout and volume alerts
-12. Trailing stop, 3 PM reminder, short selling, alert log
-13. Voice alerts and commands
-14. Teach your own words
-15. Live monitor, up to 3 stocks
-16. Past-data test and pattern study
-17. Reminder buttons
-18. Watchlist scan
-19. Support and resistance
-20. Past-data odds
-21. Position size calculator
-22. AI brain
-23. Brain chart
-
-## Partly built
-24. Data delay warning
-25. Permanent alert log
-26. Signal scorecard
-27. Charges calculation
-28. Plain-language reasons
-29. Market mood check
-30. Next 15-minute outlook
-
-## Planned (not in the code)
-31. Telegram alerts for the live monitor
-32. Circuit limit alert
-33. Event warnings
-34. Overtrading guard
-35. Practice mode
-36. Trade journal
-37. Daily summary
-38. YouTube call checker
-
-## Known bugs
-The three monitor bugs found earlier are fixed (offline tests only).
-
-## Files
-`app.py`, `answer.py`, `brain.py`, `brain_view.py`, `company.py`, `extras.py`, `helpers.py`, `local.py`, `monitor.py`, `phone.py`, `signals.py`, `skills.py`, `symbols.py`, `trading_brain.py`, `voice_input.py`, `requirements.txt`
+A Streamlit app for Indian (NSE) stocks. Signals can fail and are not financial advice. Tested with stand-in data only, not live market prices.
 
 ## Deploy
-1. Create a GitHub repository (private is safer).
-2. Unzip the deploy zip, then use **Add file > Upload files** and commit to `main`.
-3. Sign in at https://share.streamlit.io with GitHub and choose **Create app**.
-4. Select the repository, branch `main` and main file `app.py`.
-5. Add the secrets below, then deploy.
-
-## Secrets (Streamlit settings only, never in GitHub)
+1. Unzip the deploy zip. Upload every file to the `main` branch of a GitHub repo (private recommended). Do not upload `helpers_1.py`.
+2. At https://share.streamlit.io choose **Create app** (or **Manage app > Reboot** if it exists). Repo `main`, main file `app.py`.
+3. Add secrets in Streamlit settings only, never in GitHub:
 ```toml
 APP_PIN = "choose-a-pin"
 GEMINI_API_KEY = "your-key"
-# Optional: keeps watchlist and holdings after restarts
+# Optional, keeps watchlist and alert log after restarts
 DATA_REPO = "username/private-data-repo"
 DATA_TOKEN = "github-token-with-access-to-that-repo"
 ```
 
-## First use
-- `help` shows the commands.
-- `brain SBIN` shows the AI brain and chart.
-- `monitor SBIN 850 780` watches a target and stop-loss (use levels that suit the current price).
+## Screens
+- **Live (top of app):** live price, score (lean at +/-4 of 8), eight checks, candle chart with VWAP, entry, stop, target, support and resistance. Refreshes every minute.
+- **Next stock:** moves the quick buttons to the next watchlist stock (or SBIN, TCS, RELIANCE, INFY, HDFCBANK).
+- **Quick buttons:** each opens its own page with a Back button. Monitor opens the Monitor page (start, watch list, stop, stop all).
+- **Typed commands:** `help`, `brain SBIN`, `outlook SBIN TCS`, `charts SBIN`, `scorecard`, `profit`, `practice buy SBIN 10`, `practice sell SBIN`, `monitor SBIN 850 780`, `stop monitoring all`.
 
-Keep a real stop-loss order with your broker and paper trade before using real money.
+## Built (not tested on live data)
+Spelling suggestions, news and impact, AI answers (needs Gemini key), English and Hinglish, intraday indicators, yearly reports, buy/stop/target suggestion, company details and comparison, growth and NPA, every-minute monitoring, breakout and volume alerts, trailing stop, alert log, voice alerts and commands, teach your own words, past-data test and pattern study, AI brain, score meter, RSI and MACD, Nifty comparison, yearly sales and profit, watchlist heatmap, 1 and 5-minute candles, signal scorecard (needs saved calls), practice trading (buy then sell, estimated charges), position size calculator, Next stock button, Stop all button.
+
+Word matching: common words that are also tickers (idea, good, next, hero, well, sail, one, mood, gold, power) no longer count as stocks by themselves. Type the company name instead.
+
+## Partly built
+Plain-language reasons (brain only), market mood (no sector check), data delay warning, charges (estimate), practice mode (no short selling).
+
+## Not built yet
+Telegram alerts for the live monitor, circuit limit alert, event warnings, overtrading guard, trade journal, daily summary, YouTube call checker, four-page layout.
+
+## Known limits
+- Prices come from Yahoo Finance and may be late or missing. Check your broker app.
+- Scorecard and practice records are stored in local files and are lost when the app restarts.
+- No market holiday calendar. Trading hours are 9:30 AM to 3:00 PM IST.
+- The score is an untested rule set, not a prediction. Paper trade first.
+
+Keep a real stop-loss order with your broker.
