@@ -57,3 +57,20 @@ Telegram alerts for the live monitor, circuit limit alert, event warnings, overt
 - Blocked on a company event day. Add events in chat: `event TCS 2026-12-30 results`.
 - Market check counts only when Nifty and the stock's sector index agree.
 - Charges use Zerodha intraday rates (estimate; check your broker).
+
+## Voice and PIN (latest)
+- The PIN is asked once per browser session, then the box disappears.
+- The microphone appears on every page. Voice can open a button and fill in the stock, for example "open AI brain and enter TCS" or "monitor SBIN target 850 stop 780" (press Start yourself).
+- Voice never places trades. Keyword rules are used first. Gemini is used only when no button matches.
+- Voice needs `GEMINI_API_KEY`. Recordings are sent to Google.
+
+## Upload list (latest)
+Upload all files in this folder to `main`, including `.streamlit/config.toml`. New since the previous upload: `voice_actions.py`, and the updated `app.py`.
+
+## Telegram alerts (optional)
+Add these in Streamlit Secrets, never in GitHub:
+```toml
+TELEGRAM_TOKEN = "123456:your-bot-token"
+TELEGRAM_CHAT_ID = "your-chat-id"
+```
+Only stop-loss hit and target reached are sent. Use **Send test alert to Telegram** on the Monitor page to check. Alerts need the app running; a free Streamlit app sleeps when unused.

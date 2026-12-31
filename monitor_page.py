@@ -1,6 +1,7 @@
 """Monitor screen: opened from the Monitor button, with its own Back button."""
 import streamlit as st
 import monitor
+import telegram
 
 
 def render():
@@ -30,4 +31,7 @@ def render():
             st.info(monitor.command(f"stop monitoring {name}") or "Stopped.")
     if watching and st.button("Stop all monitoring", type="secondary", width="stretch", key="mon_stop_all"):
         st.info(monitor.command("stop monitoring all") or "Stopped.")
+    if st.button("Send test alert to Telegram", key="tg_test"):
+        st.info("Sent to Telegram." if telegram.send("Test from Stock Signal Bot. Alerts are working.")
+                else "Not sent. Check TELEGRAM_TOKEN and TELEGRAM_CHAT_ID in Secrets.")
     st.caption("Status refreshes when you act. Prices may be delayed. Not financial advice.")

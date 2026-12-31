@@ -2,7 +2,7 @@
 import datetime, re, time
 import streamlit as st
 import yfinance as yf
-import extras, helpers, local, phone
+import extras, helpers, local, phone, telegram
 
 START = r"\b(monitor|monitoring|track|watch|nazar)\b"
 STOP = r"\b(stop|exit|band|bandh|roko|close)\b"
@@ -210,7 +210,9 @@ def update(symbol, item, now):
     except Exception as e:
         print(symbol, e)
 
-    for kind, _ in alerts:
+    for kind, message in alerts:
+        if kind in ("stop-loss", "target"):  # only these two go to Telegram
+            telegram.send(f"{symbol}: {message}")
         if kind:
             st.session_state.setdefault("pending", []).append(
                 {"time": now.isoformat(timespec="seconds"), "symbol": symbol, "type": kind, "price": price})
