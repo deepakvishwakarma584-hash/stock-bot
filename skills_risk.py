@@ -5,6 +5,10 @@ import datetime
 
 CLOSE_OUT = datetime.time(15, 0)  # flat by 3:00 PM IST
 SETUP_TTL = datetime.timedelta(minutes=15)  # a lean older than this expires
+NO_ENTRY_BEFORE = datetime.time(9, 45)  # first 15 minutes: no new entries
+NO_ENTRY_AFTER = datetime.time(14, 45)  # last 15 minutes: no new entries
+DAILY_LOSS_LIMIT = 1000  # Rs, practice trades: block new leans after this loss in a day
+STOP_AFTER_LOSSES = 3  # losing trades in a day before new leans are blocked
 
 
 def budget(capital, max_loss, entry, stop):
@@ -22,13 +26,39 @@ def exit_plan(entry, stop, side):
             "close_out": CLOSE_OUT.strftime("%H:%M")}
 
 
-def risk_check(result, capital=20000, max_loss=500, now=None):
-    """PASS or BLOCK for a brain result. Leans with no room, no stop or after close-out are blocked."""
+def today_record(rows, today):
+    """(losing trades, net Rs) from saved practice sells on the given date."""
+    sells = [float(t["net"]) for t in rows if t.get("side") == "sell" and t.get("when", "")[:10] == str(today)]
+    return sum(1 for x in sells if x < 0), round(sum(sells), 2)
+
+
+def event_near(rows, symbol, today):
+    """Your saved events for the stock today or tomorrow."""
+    out = []
+    for e in rows:
+        if e.get("symbol") != symbol:
+            continue
+        day = datetime.date.fromisoformat(e["date"])
+        if today <= day <= today + datetime.timedelta(days=1):
+            out.append(e)
+    return out
+
+
+def risk_check(result, capital=20000, max_loss=500, now=None, losses=0, day_pl=0, event_today=False):
+    """PASS or BLOCK for a brain result. Blocks the entry for any reason listed below."""
     if not result["outlook"].startswith("LEAN"):
         return "PASS", "No trade to check"
     now = now or datetime.datetime.now()
     if now.time() >= CLOSE_OUT:
         return "BLOCK", "After 3:00 PM close-out, no new trades"
+    if not NO_ENTRY_BEFORE <= now.time() < NO_ENTRY_AFTER:
+        return "BLOCK", "No new entries in the first or last 15 minutes"
+    if losses >= STOP_AFTER_LOSSES:
+        return "BLOCK", f"{losses} losing trades today, stop for the day"
+    if day_pl <= -DAILY_LOSS_LIMIT:
+        return "BLOCK", f"Daily loss limit Rs {DAILY_LOSS_LIMIT} reached"
+    if event_today:
+        return "BLOCK", "Company event today, prices can jump"
     if "stop" not in result or "entry" not in result:
         return "BLOCK", "No stop-loss, so the risk is unknown"
     qty = budget(capital, max_loss, result["entry"], result["stop"])

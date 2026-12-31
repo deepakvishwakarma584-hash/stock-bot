@@ -445,6 +445,40 @@ for role, msg in history:
     show(role, msg)
 
 spoken = voice_input.listen()
+def run_reply(text):
+    with st.spinner("Checking..."):
+        try:
+            return smart(text)
+        except (IndexError, ValueError):
+            return "I couldn't read that. Type help to see the format."
+        except Exception as e:
+            return f"Something failed: {e}"
+
+
+@st.fragment(run_every=60)  # refreshes every minute
+def view_body(label, template):
+    st.header(label)
+    if "{}" not in template:  # no stock needed
+        show("assistant", run_reply(template))
+        return
+    key = f"stock_{label}"
+    st.text_input("Stock for this page", key=key, placeholder="Type a stock, for example TCS")
+    st.caption("Suggestions:")
+    with st.container(horizontal=True):
+        for name in ("TCS", "RELIANCE", "INFY", "HDFCBANK"):
+            st.button(name, key=f"pick_{label}_{name}", on_click=lambda n=name: st.session_state.update({key: n}))
+    typed = (st.session_state.get(key) or "").strip()
+    if not typed:
+        st.info("Type a stock above to see its details.")
+        return
+    found = local.find_stocks(typed.split())
+    if not found:
+        st.warning("I couldn't find that stock. Try the company name or a symbol like TCS.")
+        return
+    st.subheader(f"Showing {found[0]}")
+    show("assistant", run_reply(template.format(found[0])))
+
+
 if st.session_state.get("page") == "monitor":
     monitor_page.render()
     st.stop()
@@ -454,15 +488,8 @@ if st.session_state.get("page") == "view":
         st.session_state.page = "home"
         st.rerun()
     label, template = st.session_state.get("view", ("Result", ""))
-    st.header(label)
-    if "{}" not in template:  # no stock needed (scorecard, practice P&L, stop all)
-        with st.spinner("Checking..."):
-            try:
-                reply = smart(template)
-            except Exception as e:
-                reply = f"Something failed: {e}"
-        show("assistant", reply)
-        st.stop()
+    view_body(label, template)
+    st.stop()
     key = f"stock_{label}"
     st.text_input("Stock for this page", key=key, placeholder="Type a stock, for example TCS")
     st.caption("Suggestions:")
@@ -528,7 +555,7 @@ if st.session_state.get("monitor"):
 # reminder of what can be typed, with one-tap buttons for the last stock
 QUICK = (("All graphs", "charts {}"), ("Scorecard", "scorecard"), ("Practice P&L", "profit"), ("AI brain", "brain {}"), ("Analysis", "{}"), ("Pattern", "pattern {}"), ("News", "news {}"), ("One year", "year {}"),
          ("All years", "history {}"), ("Company", "company {}"), ("Growth", "growth {}"),
-         ("Monitor", "page:monitor"), ("Stop", "stop monitoring all"))
+         ("Monitor", "page:monitor"))
 
 
 def quick(label, command):
@@ -540,20 +567,12 @@ def quick(label, command):
     st.session_state.view = (label, command)
 
 
-stock = st.session_state.get("last", "SBIN")
+stock = st.session_state.get("last")  # no default stock shown
 st.caption(f"Tap for {stock}:")
 for row in range(0, len(QUICK), 2):
     with st.container(horizontal=True):
         for label, command in QUICK[row:row + 2]:
             st.button(label, key=f"quick_{label}", on_click=quick, args=(label, command), width="stretch")
-def next_stock():
-    """Move the quick buttons to the next stock in the watchlist (or a default list)."""
-    names = (st.session_state.get("data") or {}).get("watchlist") or ["SBIN", "TCS", "RELIANCE", "INFY", "HDFCBANK"]
-    current = st.session_state.get("last", "SBIN")
-    st.session_state.last = names[(names.index(current) + 1) % len(names)] if current in names else names[0]
-
-
-st.button("Next stock", key="next_stock", on_click=next_stock, width="stretch")
 st.caption("Or type: pattern TCS, news TCS, year TCS, history TCS, company TCS, growth TCS, "
            "monitor TCS, compare TCS INFY, top news, portfolio, skills, help")
 

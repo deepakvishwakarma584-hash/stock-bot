@@ -24,6 +24,28 @@ def nifty_direction(now):
     return 1 if move > 0.2 else -1 if move < -0.2 else 0
 
 
+SECTOR = {"SBIN": "^NSEBANK", "HDFCBANK": "^NSEBANK", "ICICIBANK": "^NSEBANK", "KOTAKBANK": "^NSEBANK",
+          "AXISBANK": "^NSEBANK", "TCS": "^CNXIT", "INFY": "^CNXIT", "WIPRO": "^CNXIT", "HCLTECH": "^CNXIT",
+          "TECHM": "^CNXIT", "MARUTI": "^CNXAUTO", "TATAMOTORS": "^CNXAUTO", "SUNPHARMA": "^CNXPHARMA"}
+
+
+def direction(ticker, now):
+    """+1 up, -1 down, 0 flat, from the move since the day's open."""
+    df = bars(ticker)
+    day = df[df.index.date == now.date()]
+    if day.empty:
+        return 0
+    move = (day["Close"].iloc[-1] / day["Open"].iloc[0] - 1) * 100
+    return 1 if move > 0.2 else -1 if move < -0.2 else 0
+
+
+def market_vote(symbol, now):
+    """Counts as one check: +1 or -1 only when Nifty and the stock's sector agree, else 0."""
+    market = direction("^NSEI", now)
+    sector = direction(SECTOR.get(symbol, "^NSEI"), now)
+    return market if market == sector else 0
+
+
 def news_score(headlines):
     """AI reads headlines only. 0 if there is no key, no clear answer or an error."""
     if not os.environ.get("GEMINI_API_KEY"):
@@ -67,7 +89,10 @@ def card(r):
 @st.fragment(run_every=60)
 def live():
     """Live price, score, eight checks and chart for the last stock asked."""
-    symbol = st.session_state.get("last", "SBIN")
+    symbol = st.session_state.get("last")
+    if not symbol:
+        st.info("Type a stock in the box below or in chat to see its live price and checks.")
+        return
     st.subheader(f"Live price: {symbol}")
     try:
         df = bars(symbol + ".NS")
@@ -104,12 +129,16 @@ def run(symbol):
     candles = [{"time": t.to_pydatetime(), "open": float(r.Open), "high": float(r.High), "low": float(r.Low),
                 "close": float(r.Close), "volume": float(r.Volume)} for t, r in df.iterrows()]
     try:
-        nifty = nifty_direction(now)
+        nifty = market_vote(symbol, now)
     except Exception as e:
-        print("nifty:", e)
+        print("market:", e)
         nifty = 0
     news = extras.get_news(f"{symbol} share NSE", 5, days=1)
     result = trading_brain.analyse(candles, news_score(news), nifty, now=now)
+    losses, day_pl = skills_risk.today_record(graphics.read(graphics.TRADES), now.date())
+    events = skills_risk.event_near(graphics.read(graphics.EVENTS), symbol, now.date())
+    event_today = any(e["date"] == str(now.date()) for e in events)
+    lv = graphics.levels(df)
     lines = [f"**AI brain: {symbol} - {result['outlook']}**", ""]
     if "score" in result:
         lines.append(f"Score {result['score']:+d} out of 8 (needs 4 either way)")
@@ -118,12 +147,25 @@ def run(symbol):
         lines += ["", f"Entry Rs {result['entry']}, stop Rs {result['stop']}, target Rs {result['target']}, "
                       f"quantity {result['qty']}"]
     if "entry" in result:
-        verdict, note = skills_risk.risk_check(result, now=now)
+        verdict, note = skills_risk.risk_check(result, now=now, losses=losses, day_pl=day_pl, event_today=event_today)
         lines += ["", f"Risk check: **{verdict}**, {note}"]
         if result["outlook"].startswith("LEAN"):
             side = 1 if result["outlook"] == "LEAN UP" else -1
             plan = skills_risk.exit_plan(result["entry"], result["stop"], side)
             lines.append(f"Exit plan: stop Rs {plan['stop']}, 1R target Rs {plan['target_1r']}, flat by {plan['close_out']}")
+    for e in events:
+        lines.append(f"Event warning: {e['note']} on {e['date']}. Prices can jump.")
+    lines += ["", "**Next move**"]
+    if lv:
+        lines.append(f"Buy above Rs {lv['resistance']:.2f} (previous day high), sell below Rs {lv['support']:.2f} (previous day low). Between these, wait.")
+    if result["outlook"] == "LEAN UP":
+        lines.append(f"Buy only if price holds above Rs {result['entry']}. Exit at stop Rs {result['stop']} or target Rs {result['target']}. Flat by 3:00 PM.")
+    elif result["outlook"] == "LEAN DOWN":
+        lines.append(f"Sell or short only if price stays below Rs {result['entry']}. Exit at stop Rs {result['stop']} or target Rs {result['target']}. Flat by 3:00 PM.")
+    else:
+        lines.append("No buy or exit now. " + ("Market is closed for trading. Wait for the next session." if "Outside" in " ".join(result["why"]) else "Wait for a clear lean, four or more checks either way."))
+    if "entry" in result and skills_risk.risk_check(result, now=now, losses=losses, day_pl=day_pl, event_today=event_today)[0] == "BLOCK":
+        lines.append("Risk check blocked this trade. Do not enter.")
     if os.environ.get("GEMINI_API_KEY"):
         try:
             lines += ["", extras.ask("Explain this result in 3 short lines of simple English. Do not change the "
@@ -152,7 +194,7 @@ def draw(df, levels):
         if name in levels:
             chart += alt.Chart(pd.DataFrame({"y": [levels[name]]})).mark_rule(
                 color=shade, strokeDash=[6, 4]).encode(y="y:Q")
-    st.altair_chart(chart, use_container_width=True)
+    st.altair_chart(chart, width="stretch")
     st.caption("VWAP orange, entry blue, stop red, target green, support purple, resistance brown")
     st.bar_chart(df.set_index("Time")["Volume"], height=150)
 

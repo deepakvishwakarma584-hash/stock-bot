@@ -41,6 +41,8 @@ def analyse(candles, news=0, nifty=0, max_loss=500, capital=20000, now=None):
     today = [c for c in done if c["time"].date() == now.date()]
     if not time(9, 30) <= now.time() < time(15, 0):
         return no_trade("Outside 9:30 AM to 3:00 PM")
+    if not time(9, 45) <= now.time() < time(14, 45):
+        return no_trade("No new entries in the first or last 15 minutes")
     if len(done) < 21 or not today:
         return no_trade("Not enough data")
     if now - (today[-1]["time"] + BAR) > timedelta(minutes=6):

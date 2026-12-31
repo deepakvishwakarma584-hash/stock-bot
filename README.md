@@ -49,3 +49,11 @@ Telegram alerts for the live monitor, circuit limit alert, event warnings, overt
 - Scorecard and practice records are lost when the app restarts.
 - The score rules are untested. Paper trade before using real money.
 - Keep a real stop-loss order with your broker.
+
+## Risk rules (latest)
+- No new entries in the first 15 minutes (before 9:45 AM) or the last 15 minutes (after 2:45 PM).
+- Flat by 3:00 PM (exit plan).
+- Blocked after 3 losing practice trades in a day, or after Rs 1,000 practice loss in a day (limits at top of `skills_risk.py`).
+- Blocked on a company event day. Add events in chat: `event TCS 2026-12-30 results`.
+- Market check counts only when Nifty and the stock's sector index agree.
+- Charges use Zerodha intraday rates (estimate; check your broker).

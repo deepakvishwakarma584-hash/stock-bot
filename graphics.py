@@ -6,7 +6,7 @@ import streamlit as st
 import yfinance as yf
 import local, trading_brain
 
-CALLS, TRADES = "calls.csv", "practice.csv"  # local files: lost when the app restarts
+CALLS, TRADES, EVENTS = "calls.csv", "practice.csv", "events.csv"  # local files: lost when the app restarts
 MIN15 = datetime.timedelta(minutes=15)
 
 
@@ -90,9 +90,12 @@ def scorecard():
 def charges(buy, sell, qty):
     """Estimated NSE intraday charges at a discount broker. Check your broker's rates."""
     b, s = buy * qty, sell * qty
-    broker = min(20, b * .0003) + min(20, s * .0003)
-    other = (b + s) * (.0000307 + .000001)
-    return broker + s * .00025 + b * .00003 + other + .18 * (broker + other)
+    broker = min(20, b * .0003) + min(20, s * .0003)  # Zerodha intraday: Rs 20 or 0.03%, each side
+    exchange = (b + s) * .0000297  # NSE transaction charges 0.00297%
+    sebi = (b + s) * .000001  # SEBI Rs 10 per crore
+    stt = s * .00025  # STT 0.025%, sell side only for intraday
+    stamp = b * .00003  # stamp duty 0.003%, buy side
+    return broker + stt + stamp + exchange + sebi + .18 * (broker + exchange + sebi)
 
 
 def open_position(symbol):
@@ -151,7 +154,7 @@ def heatmap(stocks):
 def all_graphs(symbol, stocks):
     df = bars(symbol + ".NS")
     closes = df.Close
-    st.markdown("**Score meter (price checks only, no news or Nifty)**")
+    st.subheader("Score meter (price checks only, no news or Nifty)")
     candles = [{"time": t.to_pydatetime(), "open": float(r.Open), "high": float(r.High), "low": float(r.Low),
                 "close": float(r.Close), "volume": float(r.Volume)} for t, r in df.iterrows()]
     result = trading_brain.analyse(candles)  # price checks only: no news or Nifty
@@ -162,26 +165,26 @@ def all_graphs(symbol, stocks):
     change = closes.diff()
     gain, loss = (x.ewm(alpha=1 / 14, adjust=False).mean() for x in (change.clip(lower=0), -change.clip(upper=0)))
     macd = closes.ewm(span=12, adjust=False).mean() - closes.ewm(span=26, adjust=False).mean()
-    st.markdown("**RSI (above 70 high, below 30 low)**")
-    st.line_chart(last_day((100 - 100 / (1 + gain / loss)).rename("RSI")), height=180)
-    st.markdown("**MACD and signal**")
-    st.line_chart(last_day(pd.DataFrame({"MACD": macd, "Signal": macd.ewm(span=9, adjust=False).mean()})), height=180)
-    st.markdown("**Today vs Nifty (% from open)**")
+    st.subheader("RSI (above 70 high, below 30 low)")
+    st.line_chart(last_day((100 - 100 / (1 + gain / loss)).rename("RSI")), height=260)
+    st.subheader("MACD and signal")
+    st.line_chart(last_day(pd.DataFrame({"MACD": macd, "Signal": macd.ewm(span=9, adjust=False).mean()})), height=260)
+    st.subheader("Today vs Nifty (% from open)")
     try:
         pair = {n: (d := last_day(bars(t))).Close / d.Open.iloc[0] * 100 - 100
                 for n, t in ((symbol, symbol + ".NS"), ("Nifty", "^NSEI"))}
-        st.line_chart(pd.DataFrame(pair), height=200)
+        st.line_chart(pd.DataFrame(pair), height=260)
     except Exception as e:
         print("nifty:", e)
         st.caption("Nifty data not available.")
-    st.markdown("**Watchlist today**")
+    st.subheader("Watchlist today")
     heatmap(stocks)
     try:
         extra_graphs(symbol)
     except Exception as e:
         print("extra:", e)
         st.caption("Intraday extra graphs not available.")
-    st.markdown("**Yearly sales and profit (Rs crore)**")
+    st.subheader("Yearly sales and profit (Rs crore)")
     try:
         t = yf.Ticker(symbol + ".NS").income_stmt
         years = (t.loc[["Total Revenue", "Net Income"]].T / 1e7).sort_index()
@@ -199,6 +202,13 @@ def command(text):
         return {"text": "**Signal scorecard**", "gfx": ("scorecard",)}
     if low == "profit":
         return {"text": "**Practice profit and loss**", "gfx": ("profit",)}
+    e = re.fullmatch(r"event (\S+) (\d{4}-\d{2}-\d{2})(?: (.+))?", low)
+    if e:
+        found = local.find_stocks([e[1]])
+        if not found:
+            return "I couldn't find that stock for the event."
+        add(EVENTS, {"symbol": found[0], "date": e[2], "note": (e[3] or "event").strip()})
+        return f"Saved: {found[0]} {e[3] or 'event'} on {e[2]}. You get a warning the day before and on the day."
     m = re.fullmatch(r"(?:charts|graphs|practice (buy|sell)) (\S+)(?: (\d+))?", low)
     if not m:
         return None
@@ -228,16 +238,16 @@ def extra_graphs(symbol):
     df = last_day(bars(symbol + ".NS"))
     price = float(df.Close.iloc[-1])
     low, high = float(df.Low.min()), float(df.High.max())
-    st.markdown("**Where price sits in today's range**")
+    st.subheader("Where price sits in today's range")
     share = (price - low) / (high - low) if high > low else 0.5
     st.progress(min(max(share, 0.0), 1.0), text=f"Rs {price:.2f} · low {low:.2f} · high {high:.2f}")
     vwap = float(((df.High + df.Low + df.Close) / 3 * df.Volume).sum() / df.Volume.sum())
     gap = (price / vwap - 1) * 100
-    st.markdown("**Distance from VWAP**")
+    st.subheader("Distance from VWAP")
     st.metric("Price vs VWAP", f"{gap:+.2f}%", "above VWAP" if gap > 0 else "below VWAP")
-    st.markdown("**Volume by 30-minute slot**")
+    st.subheader("Volume by 30-minute slot")
     slots = df.Volume.groupby(df.index.floor("30min")).sum().reset_index()
     slots.columns = ["Slot", "Volume"]
     slots["Slot"] = slots.Slot.dt.strftime("%H:%M")
     st.altair_chart(alt.Chart(slots).mark_bar().encode(
-        x=alt.X("Slot:N", sort=None, title=None), y=alt.Y("Volume:Q", title="Shares")), use_container_width=True)
+        x=alt.X("Slot:N", sort=None, title=None), y=alt.Y("Volume:Q", title="Shares")), width="stretch")
