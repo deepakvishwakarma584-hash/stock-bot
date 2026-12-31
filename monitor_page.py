@@ -8,6 +8,8 @@ def render():
         st.session_state.page = "home"
         st.rerun()
     st.header("Monitor")
+    st.warning("Alerts only work while this page is open, the app is running and your phone screen is on. "
+               "Not every stock gets an alert in time. Always check the price in your broker app. Telegram alerts are not built yet.")
     stock = st.text_input("Stock (for example SBIN)", key="mon_stock")
     left, right = st.columns(2)
     target = left.number_input("Target Rs", min_value=0.0, step=1.0, key="mon_target")

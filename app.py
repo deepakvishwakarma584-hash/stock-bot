@@ -15,6 +15,11 @@ import skills
 import voice_input
 import symbols
 from signals import analyse, summary
+import voice_actions
+
+QUICK = (("All graphs", "charts {}"), ("Scorecard", "scorecard"), ("Practice P&L", "profit"), ("AI brain", "brain {}"), ("Analysis", "{}"), ("Pattern", "pattern {}"), ("News", "news {}"), ("One year", "year {}"),
+         ("All years", "history {}"), ("Company", "company {}"), ("Growth", "growth {}"),
+         ("Monitor", "page:monitor"))
 
 try:
     for k in ("DATA_REPO", "DATA_TOKEN", "APP_PIN", "GEMINI_API_KEY", "GEMINI_MODEL"):
@@ -27,11 +32,48 @@ st.title("Stock Signal Bot")
 st.caption("Signals can fail. Not financial advice. Type help for commands.")
 
 pin = os.environ.get("APP_PIN")
-if pin and st.text_input("PIN", type="password") != pin:
-    st.stop()
+if pin and not st.session_state.get("unlocked"):
+    if st.text_input("PIN", type="password", key="pin_box") != pin:
+        st.stop()
+    st.session_state.unlocked = True
+    st.rerun()  # box disappears after the right PIN
 if extras.cloud_ready() and not pin:
     st.error("Add APP_PIN in Secrets to protect your data.")
     st.stop()
+
+def ask_ai(prompt):
+    return extras.ask(prompt) if os.environ.get("GEMINI_API_KEY") else ""
+
+
+def voice_act(text):
+    """Open the button and fill in the stock or monitor levels. Returns True if it acted."""
+    pick, stock, target, stop = voice_actions.route(text, QUICK, ask=ask_ai)
+    if not pick:
+        return False
+    label, cmd = pick
+    name = f" for {stock}" if stock else ""
+    if cmd == "page:monitor":
+        st.session_state.page = "monitor"
+        if stock:
+            st.session_state.mon_stock = stock
+        if target:
+            st.session_state.mon_target = target
+        if stop:
+            st.session_state.mon_stop = stop
+        msg = f"Opening Monitor{name}. Press Start to begin."
+    else:
+        st.session_state.page = "view"
+        st.session_state.view = (label, cmd)
+        if stock and "{}" in cmd:
+            st.session_state[f"stock_{label}"] = stock
+        msg = f"Opening {label}{name}."
+    st.success(msg)
+    return True
+
+
+spoken = voice_input.listen()  # microphone on every page
+if spoken and voice_act(spoken):
+    spoken = None  # handled as an action, not sent to chat
 
 HELP = """- TCS, state bank, or TCS, INFY: check stocks with AI
 - scan: your watchlist
@@ -444,7 +486,6 @@ history = st.session_state.setdefault("history", [])
 for role, msg in history:
     show(role, msg)
 
-spoken = voice_input.listen()
 def run_reply(text):
     with st.spinner("Checking..."):
         try:
@@ -553,9 +594,6 @@ if st.session_state.get("monitor"):
     monitor.live()
 
 # reminder of what can be typed, with one-tap buttons for the last stock
-QUICK = (("All graphs", "charts {}"), ("Scorecard", "scorecard"), ("Practice P&L", "profit"), ("AI brain", "brain {}"), ("Analysis", "{}"), ("Pattern", "pattern {}"), ("News", "news {}"), ("One year", "year {}"),
-         ("All years", "history {}"), ("Company", "company {}"), ("Growth", "growth {}"),
-         ("Monitor", "page:monitor"))
 
 
 def quick(label, command):
