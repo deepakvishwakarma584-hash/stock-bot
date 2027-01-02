@@ -11,7 +11,7 @@ import graphics
 import trading_brain
 
 EXPECTED_PER_DAY = 75  # 9:15 to 15:25 start times, 5-minute candles
-MIN_LEANS = 30  # below this, no verdict is shown
+MIN_LEANS = 500  # below this, no pass or fail is shown
 EDGE = 0.05  # rule must beat random entries by 5 points to count as an edge
 
 
@@ -63,11 +63,12 @@ def calc(symbol):
 
 
 def verdict(s):
+    """Judged on the held-out last 30% of days only: needs 500 signals and a 5-point edge."""
     if s["leans"] < MIN_LEANS:
-        return f"Too few signals to judge ({s['leans']}). Need at least {MIN_LEANS}."
+        return f"Not enough signals on held-out days ({s['leans']}). Need {MIN_LEANS} to judge."
     if s["rule"] >= s["random"] + EDGE:
-        return "Better than random entries on this data. Not a guarantee."
-    return "No clear edge over random entries on this data."
+        return "PASS on held-out days: beats random entries after charges. Not a guarantee."
+    return "FAIL on held-out days: no edge over random entries after charges."
 
 
 def report(symbol):
@@ -84,7 +85,7 @@ def report(symbol):
               f"All days: {a['leans']} leans out of {a['windows']} checks.",
               f"Last 30% of days (not used to set rules): {t['leans']} leans, rule {pct(t['rule'])}, "
               f"random {pct(t['random'])}.",
-              "Verdict: " + verdict(a),
+              "Verdict (held-out days): " + verdict(t),
               "History only. Excludes news and Nifty. Yahoo gives about 60 days, so the sample is small."]
     return lines
 

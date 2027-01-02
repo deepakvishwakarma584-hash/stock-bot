@@ -4,13 +4,17 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 import yfinance as yf
-import local, trading_brain
+import cloud_files, local, trading_brain
 
 CALLS, TRADES, EVENTS = "calls.csv", "practice.csv", "events.csv"  # local files: lost when the app restarts
 MIN15 = datetime.timedelta(minutes=15)
 
 
 def read(path):
+    if not os.path.exists(path):
+        text = cloud_files.pull(path)  # restore from the data repo after a restart
+        if text:
+            open(path, "w").write(text)
     return list(csv.DictReader(open(path))) if os.path.exists(path) else []
 
 
@@ -21,6 +25,7 @@ def add(path, row):
         if new:
             w.writeheader()
         w.writerow(row)
+    cloud_files.push(path, open(path).read())  # keep a copy in the data repo
 
 
 def bars(ticker, interval="5m"):
