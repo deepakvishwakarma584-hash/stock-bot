@@ -209,6 +209,24 @@ def command(text):
             return "I couldn't find that stock for the event."
         add(EVENTS, {"symbol": found[0], "date": e[2], "note": (e[3] or "event").strip()})
         return f"Saved: {found[0]} {e[3] or 'event'} on {e[2]}. You get a warning the day before and on the day."
+    view = re.fullmatch(r"(trend|spikes|levels|vs nifty)(?: (.*))?", low)
+    if view:
+        found = local.find_stocks((view[2] or "").replace(",", " ").split()) if view[2] else []
+        if view[2] and not found:
+            return "I couldn't find those stocks."
+        return {"text": f"**{view[1].title()}**", "gfx": ("analysis", view[1], found)}
+    sim = re.fullmatch(r"similar (\S+)", low)
+    if sim:
+        found = local.find_stocks([sim[1]])
+        if not found:
+            return "I couldn't find that stock."
+        return {"text": f"**Similar setups: {found[0]}**", "gfx": ("similar", found[0])}
+    bt = re.fullmatch(r"(backtest|datacheck) (\S+)", low)
+    if bt:
+        found = local.find_stocks([bt[2]])
+        if not found:
+            return "I couldn't find that stock."
+        return {"text": f"**{'Backtest' if bt[1] == 'backtest' else 'Data check'}: {found[0]}**", "gfx": (bt[1], found[0])}
     m = re.fullmatch(r"(?:charts|graphs|practice (buy|sell)) (\S+)(?: (\d+))?", low)
     if not m:
         return None
@@ -220,12 +238,23 @@ def command(text):
     return {"text": f"**All graphs: {found[0]}**", "gfx": ("all", found[0])}
 
 
-def show(kind, symbol=None):
+def show(kind, symbol=None, extra=None):
     try:
         if kind == "scorecard":
             scorecard()
         elif kind == "profit":
             profit_line()
+        elif kind == "similar":
+            import similar
+            similar.show(symbol)
+        elif kind == "analysis":
+            import analysis_views
+            stocks = extra or (st.session_state.get("data") or {}).get("watchlist") or []
+            analysis_views.show(symbol, stocks)
+        elif kind in ("backtest", "datacheck"):
+            import backtest
+            for line in (backtest.report(symbol) if kind == "backtest" else backtest.data_report(symbol)):
+                st.write(line)
         else:
             all_graphs(symbol, (st.session_state.get("data") or {}).get("watchlist") or [symbol])
     except Exception as e:

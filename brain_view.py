@@ -139,7 +139,8 @@ def run(symbol):
     events = skills_risk.event_near(graphics.read(graphics.EVENTS), symbol, now.date())
     event_today = any(e["date"] == str(now.date()) for e in events)
     lv = graphics.levels(df)
-    lines = [f"**AI brain: {symbol} - {result['outlook']}**", ""]
+    age = (now - (df.index[-1].to_pydatetime() + datetime.timedelta(minutes=5))).total_seconds() / 60
+    lines = [f"**AI brain: {symbol} - {result['outlook']}**", f"Price is about {max(age, 0):.0f} minute(s) old.", ""]
     if "score" in result:
         lines.append(f"Score {result['score']:+d} out of 8 (needs 4 either way)")
     lines += [f"- {w}" for w in result["why"]]

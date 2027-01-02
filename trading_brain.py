@@ -45,7 +45,7 @@ def analyse(candles, news=0, nifty=0, max_loss=500, capital=20000, now=None):
         return no_trade("No new entries in the first or last 15 minutes")
     if len(done) < 21 or not today:
         return no_trade("Not enough data")
-    if now - (today[-1]["time"] + BAR) > timedelta(minutes=6):
+    if now - (today[-1]["time"] + BAR) > timedelta(minutes=5):
         return no_trade("Price data is delayed")
     volume = sum(c["volume"] for c in today)
     if volume <= 0:

@@ -17,6 +17,9 @@ import symbols
 from signals import analyse, summary
 import voice_actions
 
+ANALYSIS = {"Stock analysis": "{}", "Trend check": "trend {}", "Volume spikes": "spikes {}",
+            "Levels": "levels {}", "Vs Nifty": "vs nifty {}", "Backtest": "backtest {}",
+            "Data check": "datacheck {}", "Similar setup": "similar {}"}
 QUICK = (("All graphs", "charts {}"), ("Scorecard", "scorecard"), ("Practice P&L", "profit"), ("AI brain", "brain {}"), ("Analysis", "{}"), ("Pattern", "pattern {}"), ("News", "news {}"), ("One year", "year {}"),
          ("All years", "history {}"), ("Company", "company {}"), ("Growth", "growth {}"),
          ("Monitor", "page:monitor"))
@@ -517,6 +520,9 @@ def view_body(label, template):
         st.warning("I couldn't find that stock. Try the company name or a symbol like TCS.")
         return
     st.subheader(f"Showing {found[0]}")
+    if label == "Analysis":  # one button, all analysis items
+        choice = st.selectbox("What do you want to see?", list(ANALYSIS), key="analysis_choice")
+        template = ANALYSIS[choice]
     show("assistant", run_reply(template.format(found[0])))
 
 
